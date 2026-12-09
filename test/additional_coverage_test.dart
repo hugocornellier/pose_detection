@@ -20,9 +20,9 @@ void main() {
     });
   });
 
-  group('YoloV8PersonDetector', () {
+  group('YoloxPersonDetector', () {
     test('decodeOutputsForTest rejects outputs with too few channels', () {
-      final detector = YoloV8PersonDetector();
+      final detector = YoloxPersonDetector();
       final List<dynamic> outputs = <dynamic>[
         <dynamic>[
           <List<double>>[List<double>.filled(10, 0.0)],

@@ -41,6 +41,8 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  crypto: ^3.0.6
+  http: ^1.3.0
 
 hooks:
   user_defines:
@@ -61,3 +63,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/samples/
+    # Filled by `dart run pose_detection:download_models`; the files are
+    # gitignored. See the package README, "Getting the models".
+    - assets/pose_detection/models/

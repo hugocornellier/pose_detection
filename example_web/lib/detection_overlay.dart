@@ -10,6 +10,8 @@ import 'package:pose_detection/pose_detection.dart';
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
+import 'main.dart' show webModels;
+
 /// View types registered once per platform-view, mapped to the canvas that
 /// should currently back them. Storing the live canvas (rather than capturing
 /// it inside the factory closure) keeps revisited screens from rendering into
@@ -157,6 +159,7 @@ mixin DetectionOverlayMixin<T extends StatefulWidget> on State<T> {
   Future<void> initializeDetector() async {
     try {
       detector = await PoseDetector.create(
+        models: webModels,
         landmarkModel: model,
         mode: mode,
         useLiteRt: useLiteRt,

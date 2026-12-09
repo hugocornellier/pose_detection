@@ -1,10 +1,16 @@
 // ignore_for_file: public_member_api_docs
 
 import 'package:flutter/material.dart';
+import 'package:pose_detection/pose_detection.dart';
 
 import 'live_camera_screen.dart';
 import 'still_image_screen.dart';
 import 'video_file_screen.dart';
+
+/// Where this demo gets its model files: downloaded on first use from the
+/// package's default hosts, verified and kept in the browser's Cache Storage.
+/// One instance, so concurrent loads of a file share one download.
+final PoseModels webModels = PoseModels.download();
 
 void main() {
   runApp(const MyApp());

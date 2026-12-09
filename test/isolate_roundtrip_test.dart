@@ -17,7 +17,9 @@ void main() {
       'detects; graceful dispose', () async {
     final detector = PoseDetector();
     await detector.initializeFromBuffers(
-      yoloBytes: load('$root/assets/models/yolov8n_float32.tflite'),
+      yoloBytes: load(
+        '$root/assets/models/yolox_tiny_person_512_float32.tflite',
+      ),
       landmarkBytes: load('$root/assets/models/pose_landmark_lite.tflite'),
       landmarkModel: PoseLandmarkModel.lite,
       useCompiledModel: false,

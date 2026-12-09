@@ -43,6 +43,12 @@ jobs:
         run: flutter analyze --fatal-infos .
         working-directory: example
 
+      - name: Analyze web model-loading harness
+        run: |
+          flutter pub get
+          flutter analyze --fatal-infos .
+        working-directory: test_harness/model_loading_web
+
   build-android:
     name: Build Android (${{ matrix.flutter-channel }})
     runs-on: ubuntu-latest
@@ -71,6 +77,26 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('example/android/**/*.gradle*', 'android/**/*.gradle*') }}
           restore-keys: gradle-${{ runner.os }}-
+
+      - name: Install example dependencies
+        run: flutter pub get
+        working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files: bundle what example/lib uses (mode
+      # A, all four here). `dart run` first runs the dartcv4 native build hook.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Build APK (debug)
         run: |
@@ -109,6 +135,26 @@ jobs:
           key: pods-ios-${{ hashFiles('example/ios/Podfile.lock') }}
           restore-keys: pods-ios-
 
+      - name: Install example dependencies
+        run: flutter pub get
+        working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files: bundle what example/lib uses (mode
+      # A, all four here). `dart run` first runs the dartcv4 native build hook.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
       - name: Build iOS (no codesign)
         run: flutter build ios --debug --no-codesign
         working-directory: example
@@ -127,6 +173,26 @@ jobs:
         with:
           channel: ${{ matrix.flutter-channel }}
           cache: true
+
+      - name: Install example dependencies
+        run: flutter pub get
+        working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files: bundle what example/lib uses (mode
+      # A, all four here). `dart run` first runs the dartcv4 native build hook.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Build macOS
         run: flutter build macos --debug
@@ -164,6 +230,26 @@ jobs:
           path: example/.dart_tool/hooks_runner/shared
           key: opencv-native-linux-${{ hashFiles('pubspec.lock', 'example/pubspec.lock') }}
 
+      - name: Install example dependencies
+        run: flutter pub get
+        working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files: bundle what example/lib uses (mode
+      # A, all four here). `dart run` first runs the dartcv4 native build hook.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
       - name: Build Linux
         run: flutter build linux --debug
         working-directory: example
@@ -189,6 +275,26 @@ jobs:
         with:
           path: example/.dart_tool/hooks_runner/shared
           key: opencv-native-windows-${{ hashFiles('pubspec.lock', 'example/pubspec.lock') }}
+
+      - name: Install example dependencies
+        run: flutter pub get
+        working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files: bundle what example/lib uses (mode
+      # A, all four here). `dart run` first runs the dartcv4 native build hook.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Build Windows
         run: flutter build windows --debug
