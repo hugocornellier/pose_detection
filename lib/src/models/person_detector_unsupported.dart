@@ -1,20 +1,24 @@
 // ignore_for_file: public_member_api_docs
 
+import 'dart:typed_data';
+
 import 'package:flutter_litert/flutter_litert.dart';
 
-class YoloV8PersonDetector {
+class YoloxPersonDetector {
   static const int cocoPersonClassId = 0;
 
-  YoloV8PersonDetector() {
+  YoloxPersonDetector() {
     throw UnsupportedError(
-      'YoloV8PersonDetector is not supported on this platform.',
+      'YoloxPersonDetector is not supported on this platform.',
     );
   }
 
   bool get isInitialized => false;
 
-  Future<void> initialize({PerformanceConfig? performanceConfig}) =>
-      throw UnsupportedError('Not supported');
+  Future<void> initializeFromBuffer(
+    Uint8List modelBytes, {
+    PerformanceConfig? performanceConfig,
+  }) => throw UnsupportedError('Not supported');
 
   Future<void> dispose() => throw UnsupportedError('Not supported');
 

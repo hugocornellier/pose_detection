@@ -1,3 +1,110 @@
+## 4.0.0
+
+4.0.0 removes the AGPL-3.0 yolov8n model; every model is now Apache-2.0.
+The package also no longer ships its model files (the pub archive drops
+about 50 MB). By default an app bundles the models its code uses at build
+time with one command, and `initialize()` reads them with no network at
+runtime. Runtime downloads, mixes and custom sources are opt-in. See
+"Getting the models" in the README.
+
+### Breaking
+
+* The `.tflite` files are no longer package assets. Run
+  `dart run pose_detection:download_models` in your app: it finds the models
+  your code uses, downloads them into `assets/pose_detection/models/`
+  (SHA-256 checked) and adds that folder to your `pubspec.yaml`. Without it,
+  `initialize()` throws a `PoseModelException` (`notBundled`) that gives the
+  exact command.
+* New person detector: YOLOX-s (`yolox_s_person_512_float32.tflite`, 36.0 MB,
+  Megvii, Apache-2.0) replaces `yolov8n_float32.tflite` (Ultralytics YOLOv8n,
+  12.9 MB). The API is unchanged. The `detectorConf` default is now 0.6 (was
+  0.5), where YOLOX-s matches yolov8n's precision and finds more people
+  (person recall on COCO val2017: 0.552 vs 0.516). `detectorIou` (0.45) and
+  `maxDetections` (10) are unchanged. Boxes and scores differ slightly, and so
+  can the landmarks computed from them. The detector takes about 1.5x the
+  time of yolov8n on a CPU.
+* `PoseDetector.initializeFromBuffers(yoloBytes: ...)` now expects the
+  YOLOX-s file; yolov8n bytes no longer work. `landmarkBytes` is optional
+  in `PoseMode.boxes` (and still required otherwise).
+* `PoseMode.boxes` no longer loads a landmark model.
+
+### Added
+
+* `PoseModels`, the one way the detector gets its model files, passed as
+  `models:` to `PoseDetector.create()` and `initialize()`:
+  * `PoseModels.bundled({directory, bundle})` (default): app assets only,
+    never the network.
+  * `PoseModels.download({hosts, allowedModels, cacheDirectory,
+    attemptsPerHost, timeout, httpClient})`: downloads, verifies and caches
+    files, trying each host in order with retries (1 s, then 2 s, doubling).
+    Default hosts: the GitHub `models-v2` release, then a Hugging Face mirror
+    for the BlazePose files (on the web: `raw.githubusercontent.com`, then
+    Hugging Face, both with CORS).
+  * `PoseModels.bundledThenDownload({...})`: bundled files first, then the
+    files in `allowedModels` downloaded; anything else fails with
+    `notAllowed`, without network.
+  * `PoseModels.custom(load)`: bytes from your own source.
+  * Instance methods `load`, `missing`, `download(files, onProgress:)`
+    (overall progress, its last event always reaches a fraction of 1.0),
+    `isAvailable`, `remove`, `clearCache`; statics `PoseModels.files` (name,
+    size, SHA-256, description) and `PoseModels.defaultHosts`.
+* `PoseModelException` with `reason` (`ModelErrorReason`: `notBundled`,
+  `notAllowed`, `offline`, `timeout`, `notFound`, `httpError`,
+  `checksumMismatch`, `cacheWriteFailed`), `file`, `attempts` and a message
+  whose first line sums up every attempt and then says what to fix.
+* `ModelDownloadProgress` (file, file index and count, file and total bytes,
+  `fraction`).
+* `dart run pose_detection:download_models`: with no flags it scans your
+  `lib/` for the pose_detection API you use and bundles only those models,
+  printing why (a non-constant choice bundles every model it could need).
+  Flags: `--models a,b`, `--all`, `--list`, `--out`, `--force`, `--host <url>`
+  (repeatable), `--no-pubspec`.
+* `PoseDetector.modelFilesFor(mode:, landmarkModel:)`: the files a
+  configuration loads.
+* The first model load registers the model notices with Flutter's
+  `LicenseRegistry` ("pose_detection models"), so `LicensePage` lists them.
+
+### Licences
+
+* **The person detector is now `yolox_s_person_512_float32.tflite`
+  (YOLOX-s, Megvii, Apache-2.0).** It replaces `yolov8n_float32.tflite`,
+  Ultralytics YOLOv8n, which is licensed under AGPL-3.0 (earlier versions
+  showed only an Apache 2.0 badge and never said so). If you shipped an
+  earlier version, your app included an AGPL-3.0 model; upgrading removes
+  it. The YOLOX-s file is a conversion of Megvii's `yolox_s.onnx` (release
+  0.1.1rc0) to TensorFlow Lite float32 at 512x512, reduced to the person
+  class, not retrained; `NOTICE` has the exact steps.
+* **Model licences are now documented file by file.** The README has a new
+  "Model sources and licences" section, and the package now has a `NOTICE`
+  file and `LICENSES/Apache-2.0.txt`. Apps that bundle or download the models
+  should show that `NOTICE` in their licences screen.
+* The BlazePose landmark models remain Apache-2.0 (Google MediaPipe).
+
+### Migration from 3.x
+
+* Run `dart run pose_detection:download_models` once in your app (again
+  whenever you change which models your code uses). Your detector code stays
+  the same:
+
+  ```dart
+  final detector = await PoseDetector.create(); // reads the bundled models
+  ```
+
+* Or download at runtime instead of bundling:
+
+  ```dart
+  final detector = await PoseDetector.create(
+    landmarkModel: PoseLandmarkModel.lite,
+    models: PoseModels.download(),
+  );
+  ```
+
+  Release builds on Android need the `INTERNET` permission, sandboxed macOS
+  apps the `com.apple.security.network.client` entitlement.
+* Apps that load the files themselves (`initializeFromBuffers`): get the
+  YOLOX-s file with `dart run pose_detection:download_models --models
+  yolox_s_person_512_float32.tflite` or from the `models-v2` release.
+
 ## 3.9.2
 
 * Ready for Flutter 3.50: the package analyzes clean again now that

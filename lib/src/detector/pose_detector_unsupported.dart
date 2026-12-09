@@ -8,10 +8,12 @@ import 'package:flutter_litert/flutter_litert.dart'
         PerformanceConfig,
         CameraFrame,
         CameraFrameRotation;
+import '../model_loading/pose_detection_models.dart';
+import '../pose_model_files.dart';
 import '../types.dart';
 
 class PoseDetector {
-  static const String _packageVersion = '3.1.0';
+  static const String _packageVersion = '4.0.0';
   static const String _pipelineVersion = 'pipeline_v2';
 
   /// Version key for the default pose detection pipeline.
@@ -28,6 +30,11 @@ class PoseDetector {
         'landmarkModel=${landmarkModel.name}:$_pipelineVersion';
   }
 
+  static List<String> modelFilesFor({
+    PoseMode mode = PoseMode.boxesAndLandmarks,
+    PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
+  }) => poseModelFilesFor(mode: mode, landmarkModel: landmarkModel);
+
   PoseDetector() {
     throw UnsupportedError('PoseDetector is not supported on this platform.');
   }
@@ -35,7 +42,7 @@ class PoseDetector {
   static Future<PoseDetector> create({
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.6,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -47,12 +54,13 @@ class PoseDetector {
     bool enableSegmentation = false,
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
+    PoseModels? models,
   }) => throw UnsupportedError('Not supported');
 
   Future<void> initialize({
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.6,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -64,14 +72,15 @@ class PoseDetector {
     bool enableSegmentation = false,
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
+    PoseModels? models,
   }) => throw UnsupportedError('Not supported');
 
   Future<void> initializeFromBuffers({
     required Uint8List yoloBytes,
-    required Uint8List landmarkBytes,
+    Uint8List? landmarkBytes,
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.6,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,

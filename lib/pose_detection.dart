@@ -1,8 +1,9 @@
 /// On-device pose detection and landmark estimation using TensorFlow Lite.
 ///
-/// This library provides a Flutter plugin for real-time human pose detection
-/// using Google's MediaPipe BlazePose models. It detects persons in images
-/// and extracts 33 body landmarks (keypoints) for each detected person.
+/// This library provides a Flutter plugin for real-time human pose detection.
+/// It detects persons in images with a YOLOX-s person detector and
+/// extracts 33 body landmarks (keypoints) for each detected person with
+/// Google's MediaPipe BlazePose models.
 ///
 /// **Quick Start:**
 /// ```dart
@@ -33,6 +34,8 @@
 /// - [PoseLandmark]: Single body keypoint with 3D coordinates and visibility
 /// - [PoseLandmarkType]: Enum of 33 body parts (nose, shoulders, knees, etc.)
 /// - [BoundingBox]: Axis-aligned rectangle for person location
+/// - [PoseModels]: Where the model files come from (bundled at build time,
+///   downloaded at runtime, or your own source)
 ///
 /// **Detection Modes:**
 /// - [PoseMode.boxes]: Fast detection returning only bounding boxes
@@ -46,6 +49,7 @@ library;
 
 export 'src/types.dart';
 export 'src/detector/pose_detector.dart' show PoseDetector;
+export 'src/model_loading/pose_detection_model_loading.dart';
 export 'src/dart_registration.dart';
 export 'src/ui/pose_overlay.dart';
 export 'src/ui/demo_controls.dart';

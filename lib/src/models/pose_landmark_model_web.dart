@@ -4,7 +4,6 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_litert/flutter_litert.dart'
     show PerformanceConfig, rgbaToRgbFloat32;
 import 'package:flutter_litert/src/web/js_interop/tfjs_tensor.dart';
@@ -67,25 +66,22 @@ class PoseLandmarkModelRunner {
   PoseLandmarkModelRunner({int poolSize = 1, int liteRtParallelism = 1})
     : _liteRtParallelism = liteRtParallelism < 1 ? 1 : liteRtParallelism;
 
-  /// Initializes the BlazePose landmark model with the specified variant.
+  /// Initializes the BlazePose landmark model from its bytes ([bytes], loaded
+  /// by [PoseModels]).
   ///
   /// Parameters:
-  /// - [model]: Which BlazePose variant to use (lite, full, or heavy)
+  /// - [bytes]: The pose_landmark_{lite,full,heavy}.tflite file contents
   /// - [performanceConfig]: Accepted for API compatibility. Web runtime
   ///   selection is controlled by [useLiteRt] and [liteRtAccelerator].
   ///
   /// If already initialized, this will dispose the previous instance first.
-  Future<void> initialize(
-    PoseLandmarkModel model, {
+  Future<void> initializeFromBuffer(
+    Uint8List bytes, {
     PerformanceConfig? performanceConfig,
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
   }) async {
     if (_isInitialized) await dispose();
-
-    final path = poseLandmarkModelPath(model);
-    final ByteData rawAssetFile = await rootBundle.load(path);
-    final Uint8List bytes = rawAssetFile.buffer.asUint8List();
 
     if (useLiteRt) {
       // 'auto' picks WebGPU only on Chromium with a hardware adapter (see
@@ -215,7 +211,7 @@ class PoseLandmarkModelRunner {
   }) async {
     if (!_isInitialized || (_model == null && _liteRtItps.isEmpty)) {
       throw StateError(
-        'PoseLandmarkModelRunner not initialized. Call initialize() first.',
+        'PoseLandmarkModelRunner not initialized. Call initializeFromBuffer() first.',
       );
     }
 

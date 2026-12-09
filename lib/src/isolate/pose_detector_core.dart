@@ -41,20 +41,20 @@ class _PersonCropData {
 /// Not part of the public API.
 @internal
 class PoseDetectorCore {
-  YoloV8PersonDetector? _yolo;
+  YoloxPersonDetector? _yolo;
   PoseLandmarkModelRunner? _lm;
 
   PoseMode _mode = PoseMode.boxesAndLandmarks;
   int _maxDetections = 10;
   double _minLandmarkScore = 0.5;
-  double _detectorConf = 0.5;
+  double _detectorConf = 0.6;
   double _detectorIou = 0.45;
 
   bool get isReady => _yolo != null;
 
   Future<void> initializeFromBuffers({
     required Uint8List yoloBytes,
-    required Uint8List landmarkBytes,
+    Uint8List? landmarkBytes,
     required PoseMode mode,
     required PoseLandmarkModel landmarkModel,
     required double detectorConf,
@@ -74,8 +74,9 @@ class PoseDetectorCore {
     _detectorConf = detectorConf;
     _detectorIou = detectorIou;
 
-    // On iOS, use XNNPACK for YOLO to avoid Metal floating-point precision
-    // inconsistencies that cause variable detection counts with YOLOv8n.
+    // On iOS, use XNNPACK for the person detector to avoid Metal
+    // floating-point precision inconsistencies that can change detection
+    // counts between runs.
     // The landmark model continues to use whatever the caller specifies.
     final yoloConfig =
         (Platform.isIOS && performanceConfig.mode == PerformanceMode.auto)
@@ -88,7 +89,7 @@ class PoseDetectorCore {
     // TFLite Metal GPU delegate; the LiteRT Next Metal accelerator used here
     // produces stable counts on-device at fp16 while cutting live latency
     // roughly 4x (measured iPhone, 2026-07-17: ~100ms pinned vs ~22ms GPU).
-    _yolo = YoloV8PersonDetector();
+    _yolo = YoloxPersonDetector();
     await _yolo!.initializeFromBuffer(
       yoloBytes,
       performanceConfig: yoloConfig,
@@ -97,6 +98,11 @@ class PoseDetectorCore {
       precision: precision,
     );
 
+    // Boxes mode never runs the landmark model, so it is not loaded.
+    if (mode == PoseMode.boxes) return;
+    if (landmarkBytes == null) {
+      throw ArgumentError.notNull('landmarkBytes');
+    }
     _lm = PoseLandmarkModelRunner(poolSize: interpreterPoolSize);
     await _lm!.initializeFromBuffer(
       landmarkBytes,
@@ -113,7 +119,7 @@ class PoseDetectorCore {
     required int imageWidth,
     required int imageHeight,
   }) async {
-    if (_yolo == null || _lm == null) {
+    if (_yolo == null || (_lm == null && _mode != PoseMode.boxes)) {
       throw StateError(
         'PoseDetectorCore not initialized. Call initializeFromBuffers() first.',
       );

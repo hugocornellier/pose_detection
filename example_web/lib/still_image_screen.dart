@@ -10,6 +10,8 @@ import 'package:pose_detection/pose_detection.dart';
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
+import 'main.dart' show webModels;
+
 class StillImageScreen extends StatefulWidget {
   const StillImageScreen({super.key});
 
@@ -74,6 +76,7 @@ class _StillImageScreenState extends State<StillImageScreen> {
     try {
       setState(() => _status = 'Loading pose detection models...');
       _detector = await PoseDetector.create(
+        models: webModels,
         landmarkModel: _model,
         mode: _mode,
         useLiteRt: _useLiteRt,

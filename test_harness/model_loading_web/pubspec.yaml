@@ -1,0 +1,33 @@
+name: model_loading_web
+description: >-
+  Web test harness for pose_detection's model loading (the example app is
+  FFI-only, so it cannot run on the web). Not part of the published package.
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.47.5'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  pose_detection:
+    path: ../../
+
+dev_dependencies:
+  crypto: ^3.0.6
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  http: ^1.3.0
+  integration_test:
+    sdk: flutter
+
+flutter:
+  assets:
+    # The detection checks run on this sample (a copy of the example's).
+    - assets/samples/
+    # Filled by `dart run pose_detection:download_models --models ...`
+    # (mode B: only the chosen file is bundled).
+    - assets/pose_detection/models/

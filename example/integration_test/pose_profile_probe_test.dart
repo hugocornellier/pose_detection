@@ -61,9 +61,9 @@ void main() {
         : 'DEBUG/JIT';
 
     Future<Uint8List> load(String f) async => (await rootBundle.load(
-      'packages/pose_detection/assets/models/$f',
+      'assets/pose_detection/models/$f',
     )).buffer.asUint8List();
-    final yoloBytes = await load('yolov8n_float32.tflite');
+    final yoloBytes = await load('yolox_s_person_512_float32.tflite');
 
     final mat = cv.imdecode(
       (await rootBundle.load('assets/samples/pose1.jpg')).buffer.asUint8List(),
@@ -72,7 +72,7 @@ void main() {
     final iw = mat.cols, ih = mat.rows;
 
     // YOLO detect split (PRE/INF/POST) on the main isolate.
-    final yolo = YoloV8PersonDetector();
+    final yolo = YoloxPersonDetector();
     await yolo.initializeFromBuffer(yoloBytes, useCompiledModel: true);
     final probe = Interpreter.fromBuffer(yoloBytes)..allocateTensors();
     final os = probe.getOutputTensor(0).shape;
