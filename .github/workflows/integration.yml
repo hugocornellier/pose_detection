@@ -43,6 +43,63 @@ jobs:
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  integration-web:
+    name: Model loading Web (stable)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # The model-loading unit tests compiled by dart2js, against the web
+      # model cache (Cache Storage).
+      - name: Run model loading unit tests in headless Chrome
+        timeout-minutes: 15
+        run: >-
+          flutter test --platform chrome
+          test/model_loading/
+          test/pose_detection_models_test.dart
+
+      - name: Install web harness dependencies
+        working-directory: test_harness/model_loading_web
+        run: flutter pub get
+
+      # Mode B with the real command: bundle one chosen file. `dart run` first
+      # runs the dartcv4 native build hook, 4 to 6 minutes cold.
+      - name: Bundle one model (--models)
+        working-directory: test_harness/model_loading_web
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models --models yolox_tiny_person_512_float32.tflite
+          test "$(ls assets/pose_detection/models/*.tflite)" = "assets/pose_detection/models/yolox_tiny_person_512_float32.tflite"
+
+      # The example app is FFI-only, so this harness drives every
+      # model-loading mode and error in a real Chrome, including downloads
+      # from raw.githubusercontent.com and Hugging Face (which proves both send
+      # CORS), and the web PoseDetector on the models it loads. Profile mode:
+      # the integration binding force-enables semantics and debug builds trip
+      # a framework assert. ubuntu-latest preinstalls a version-matched
+      # chromedriver.
+      - name: Run model loading web integration test (chromedriver)
+        working-directory: test_harness/model_loading_web
+        timeout-minutes: 20
+        run: |
+          "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          sleep 3
+          flutter drive --profile \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/model_loading_web_test.dart \
+            -d web-server --browser-name=chrome \
+            || { cat build/integration_response_data.json || true; exit 1; }
+
   integration-macos:
     name: Integration macOS (${{ matrix.flutter-channel }})
     runs-on: macos-15
@@ -67,9 +124,35 @@ jobs:
           key: pods-macos-${{ hashFiles('example/macos/Podfile.lock') }}
           restore-keys: pods-macos-
 
+      # No restore-keys, for the same reason as the Linux job below.
+      - name: Cache opencv_dart native build
+        uses: actions/cache@v6
+        with:
+          path: example/.dart_tool/hooks_runner/shared
+          key: opencv-native-macos-${{ hashFiles('pubspec.lock', 'example/pubspec.lock') }}
+
       - name: Install example dependencies
         run: flutter pub get
         working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files. Mode A: with no flags the command
+      # scans example/lib for the API it uses and bundles those models (all
+      # four here). Files already present with the right SHA-256 are skipped.
+      # `dart run` first runs the dartcv4 native build hook (OpenCV), up to
+      # about 9 minutes cold; the command itself takes seconds.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       # Due to a Flutter macOS test runner bug, tests must be run one file
       # at a time with a process kill between runs. Running them together
@@ -82,6 +165,7 @@ jobs:
           TEST_FILES=(
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
+            model_loading_integration_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -131,9 +215,35 @@ jobs:
       - name: Disable Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
 
+      # No restore-keys, for the same reason as the Linux job below.
+      - name: Cache opencv_dart native build
+        uses: actions/cache@v6
+        with:
+          path: example/.dart_tool/hooks_runner/shared
+          key: opencv-native-ios-${{ hashFiles('pubspec.lock', 'example/pubspec.lock') }}
+
       - name: Install example dependencies
         run: flutter pub get
         working-directory: example
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files. Mode A: with no flags the command
+      # scans example/lib for the API it uses and bundles those models (all
+      # four here). Files already present with the right SHA-256 are skipped.
+      # `dart run` first runs the dartcv4 native build hook (OpenCV), up to
+      # about 9 minutes cold; the command itself takes seconds.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Boot iOS simulator
         run: |
@@ -149,47 +259,72 @@ jobs:
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
           echo "SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
 
+      # Each attempt is bounded: the first one also does the cold Xcode build
+      # (13 to 20 minutes), later ones build warm in about a minute. A hang
+      # fails here, long before the job limit.
       - name: Run integration tests on iOS simulator
         working-directory: example
+        timeout-minutes: 150
         run: |
           set +e
-          attempt_timeout=2400
-          max=5
+          cold_build_timeout=1800
+          attempt_timeout=900
+          max=3
           poll=5
+          # flutter_tools finds the app's VM service only through a simulator
+          # log stream that it starts together with `simctl launch`, and waits
+          # for it with no timeout. An app that prints the URL before the
+          # stream connects leaves `flutter test` silent forever. This xcrun
+          # stand-in holds the launch until the stream is connected.
+          launch_gate="$GITHUB_WORKSPACE/.github/scripts/ios_simulator_launch"
+          export IOS_LAUNCH_GATE_LOG="$RUNNER_TEMP/ios-launch-gate.log"
+          infra='(unable to start the app|could not build the application|failed to (install|launch|foreground)|error waiting for a debug connection|lost connection to device|no devices found|no supported devices|(^|[^0-9])0 tests? passed)'
+          first=1
+          for f in pose_detector_integration_test.dart model_loading_integration_test.dart; do
           ok=0
           for attempt in $(seq 1 "$max"); do
-            log="$RUNNER_TEMP/ios-attempt-$attempt.log"
-            rm -f "$log"
-            echo "::group::iOS integration tests (attempt $attempt/$max)"
-            flutter test integration_test/pose_detector_integration_test.dart \
+            limit="$attempt_timeout"
+            [ "$first" -eq 1 ] && limit="$cold_build_timeout"
+            first=0
+            log="$RUNNER_TEMP/ios-$f-attempt-$attempt.log"
+            rm -f "$log" "$IOS_LAUNCH_GATE_LOG"
+            echo "::group::iOS integration tests: $f (attempt $attempt/$max, limit ${limit}s)"
+            PATH="$launch_gate:$PATH" flutter test "integration_test/$f" \
               -d "$SIMULATOR_UDID" --timeout 600s > "$log" 2>&1 &
             pid=$!
             verdict=""
             elapsed=0
-            while [ "$elapsed" -lt "$attempt_timeout" ]; do
-              if grep -qaiE "(unable to start the app|could not build the application|failed to (install|launch|foreground)|error waiting for a debug connection|lost connection to device|no devices found|no supported devices|(^|[^0-9])0 tests? passed)" "$log"; then verdict="infra"; break; fi
+            while [ "$elapsed" -lt "$limit" ]; do
+              if grep -qaiE "$infra" "$log"; then verdict="infra"; break; fi
               if grep -qaiE "([1-9][0-9]* tests? failed|some tests failed|passed, [1-9][0-9]* failed)" "$log"; then verdict="testfail"; break; fi
               if grep -qaE "([1-9][0-9]* tests? passed|All tests passed)" "$log"; then verdict="pass"; break; fi
               kill -0 "$pid" 2>/dev/null || { verdict="exited"; break; }
               sleep "$poll"; elapsed=$((elapsed+poll))
             done
+            [ -z "$verdict" ] && verdict="timeout after ${limit}s"
             kill -TERM "$pid" 2>/dev/null; sleep 30; kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
             cat "$log"
+            cat "$IOS_LAUNCH_GATE_LOG" 2>/dev/null
             echo "::endgroup::"
             # Authoritative: flutter prints its success summary only when the whole
             # suite passed, so a clean pass in the log wins over any timeout/exit verdict.
-            if grep -qaE "([1-9][0-9]* tests? passed|All tests passed)" "$log" && ! grep -qaiE "(unable to start the app|could not build the application|failed to (install|launch|foreground)|error waiting for a debug connection|lost connection to device|no devices found|no supported devices|(^|[^0-9])0 tests? passed|[1-9][0-9]* tests? failed|some tests failed|passed, [1-9][0-9]* failed)" "$log"; then verdict="pass"; fi
-            if [ "$verdict" = "pass" ]; then echo "iOS integration tests passed on attempt $attempt"; ok=1; break; fi
-            if [ "$verdict" = "testfail" ]; then echo "::error::iOS real test failure on attempt $attempt"; exit 1; fi
-            echo "::warning::iOS attempt $attempt flaked ($verdict); retrying with a fresh simulator"
+            if grep -qaE "([1-9][0-9]* tests? passed|All tests passed)" "$log" && ! grep -qaiE "$infra|[1-9][0-9]* tests? failed|some tests failed|passed, [1-9][0-9]* failed" "$log"; then verdict="pass"; fi
+            if [ "$verdict" = "pass" ]; then echo "iOS integration tests ($f) passed on attempt $attempt"; ok=1; break; fi
+            if [ "$verdict" = "testfail" ]; then echo "::error::iOS real test failure in $f on attempt $attempt"; exit 1; fi
+            echo "::warning::iOS attempt $attempt of $f failed ($verdict); retrying with a fresh simulator"
             if [ "$attempt" -lt "$max" ]; then
+              # The kill above reaches only flutter; a leftover xcodebuild
+              # keeps the build database locked for the retry.
+              pkill -9 xcodebuild 2>/dev/null || true
+              pkill -9 -f XCBBuildService 2>/dev/null || true
               xcrun simctl shutdown "$SIMULATOR_UDID" 2>/dev/null || true
               xcrun simctl erase "$SIMULATOR_UDID" 2>/dev/null || true
               xcrun simctl boot "$SIMULATOR_UDID" 2>/dev/null || true
               xcrun simctl bootstatus "$SIMULATOR_UDID" -b
             fi
           done
-          if [ "$ok" -ne 1 ]; then echo "::error::iOS integration tests failed after $max attempts"; exit 1; fi
+          if [ "$ok" -ne 1 ]; then echo "::error::iOS integration tests ($f) failed after $max attempts"; exit 1; fi
+          done
 
   integration-android:
     name: Integration Android (${{ matrix.flutter-channel }})
@@ -226,11 +361,67 @@ jobs:
         run: flutter pub get
         working-directory: example
 
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files. Mode A: with no flags the command
+      # scans example/lib for the API it uses and bundles those models (all
+      # four here). Files already present with the right SHA-256 are skipped.
+      # `dart run` first runs the dartcv4 native build hook (OpenCV), up to
+      # about 9 minutes cold; the command itself takes seconds.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      # A corrupt NDK download ("Error reading Zip content") fails the Gradle
+      # build inside the emulator step. Install the NDK (and the emulator and
+      # system image, below) first with sdkmanager,
+      # 3 tries, purging a broken download between them: flutter_litert's
+      # scripts/android_sdk_packages.sh. The version is the Flutter SDK's
+      # default (example/android/app/build.gradle.kts uses flutter.ndkVersion).
+      - name: Install the Android NDK, emulator and system image (3 tries each)
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -u
+          ndk=$(sed -n 's/.*val ndkVersion: String = "\(.*\)".*/\1/p' "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt")
+          test -n "$ndk"
+          sdk=$ANDROID_HOME
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          # The emulator step downloads the emulator and the system image itself, once
+          # each, and a broken download ("Error reading Zip content") fails the job
+          # before any test runs. Installed here, the step has nothing left to
+          # download (flutter_litert's scripts/android_sdk_packages.sh).
+          for package in "ndk;$ndk" emulator "system-images;android-34;google_apis;x86_64"; do
+            # A package a;b;c is installed in $ANDROID_HOME/a/b/c.
+            dir="$sdk/${package//;//}"
+            try=1
+            until "$sdkmanager" --install "$package" --channel=0 > /dev/null && [ -e "$dir/package.xml" ]; do
+              if [ "$try" -ge 3 ]; then
+                echo "::error::the Android SDK package $package could not be downloaded in $try tries"
+                exit 1
+              fi
+              echo "::warning::the download of the Android SDK package $package broke off (try $try), downloading it again"
+              rm -rf "$dir" "$sdk"/.temp
+              try=$((try + 1))
+              sleep 10
+            done
+            echo "Android SDK package $package is installed"
+          done
 
       - name: Run integration tests on Android emulator (attempt 1)
         id: android1
@@ -248,6 +439,7 @@ jobs:
             set -e
             flutter test integration_test/pose_detector_integration_test.dart -d emulator-5554
             flutter test integration_test/pose_detector_benchmark_test.dart -d emulator-5554
+            flutter test integration_test/model_loading_integration_test.dart -d emulator-5554
 
       # A corrupt NDK download ("Archive is not a ZIP archive") leaves a broken
       # NDK folder that fails every later Gradle build, so a plain retry fails
@@ -275,6 +467,7 @@ jobs:
             set -e
             flutter test integration_test/pose_detector_integration_test.dart -d emulator-5554
             flutter test integration_test/pose_detector_benchmark_test.dart -d emulator-5554
+            flutter test integration_test/model_loading_integration_test.dart -d emulator-5554
 
       - name: Purge Android NDK before retry (attempt 3)
         continue-on-error: true
@@ -296,6 +489,7 @@ jobs:
             set -e
             flutter test integration_test/pose_detector_integration_test.dart -d emulator-5554
             flutter test integration_test/pose_detector_benchmark_test.dart -d emulator-5554
+            flutter test integration_test/model_loading_integration_test.dart -d emulator-5554
 
   integration-linux:
     name: Integration Linux (${{ matrix.flutter-channel }})
@@ -335,6 +529,25 @@ jobs:
         run: flutter pub get
         working-directory: example
 
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files. Mode A: with no flags the command
+      # scans example/lib for the API it uses and bundles those models (all
+      # four here). Files already present with the right SHA-256 are skipped.
+      # `dart run` first runs the dartcv4 native build hook (OpenCV), up to
+      # about 9 minutes cold; the command itself takes seconds.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
       - name: Start Xvfb
         run: |
           /usr/bin/Xvfb :99 -screen 0 1280x1024x24 -ac +extension GLX +render -noreset &
@@ -352,6 +565,7 @@ jobs:
           TEST_FILES=(
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
+            model_loading_integration_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -397,6 +611,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The Flutter setup below needs unzip, which a windows-2025-vs2026
+      # image (20261207.335.1) no longer has.
+      - uses: ./.github/actions/windows-unzip
+
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ matrix.flutter-channel }}
@@ -413,6 +631,25 @@ jobs:
         run: flutter pub get
         working-directory: example
 
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: example/assets/pose_detection/models
+          key: pose_detection-models-${{ hashFiles('lib/src/model_loading/pose_detection_model_manifest.dart') }}
+
+      # The package ships no model files. Mode A: with no flags the command
+      # scans example/lib for the API it uses and bundles those models (all
+      # four here). Files already present with the right SHA-256 are skipped.
+      # `dart run` first runs the dartcv4 native build hook (OpenCV), up to
+      # about 9 minutes cold; the command itself takes seconds.
+      - name: Download models
+        working-directory: example
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          dart run pose_detection:download_models
+          test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
       # Windows has the same "Error waiting for a debug connection" bug as
       # macOS when running multiple test files together. Run sequentially.
       - name: Run integration tests (sequential, one file at a time)
@@ -423,6 +660,7 @@ jobs:
           TEST_FILES=(
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
+            model_loading_integration_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do

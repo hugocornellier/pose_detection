@@ -3,10 +3,11 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_litert/native.dart';
 import 'package:opencv_dart/opencv_dart.dart' as cv;
 
+import '../model_loading/pose_detection_models.dart';
+import '../pose_model_files.dart';
 import '../types.dart';
 import '../isolate/pose_detector_core.dart';
 import '../util/native_image_utils.dart';
@@ -15,7 +16,7 @@ import '../util/native_image_utils.dart';
 class _DetectionIsolateStartupData {
   final SendPort sendPort;
   final TransferableTypedData yoloBytes;
-  final TransferableTypedData landmarkBytes;
+  final TransferableTypedData? landmarkBytes;
   final String modeName;
   final String landmarkModelName;
   final double detectorConf;
@@ -33,7 +34,7 @@ class _DetectionIsolateStartupData {
   _DetectionIsolateStartupData({
     required this.sendPort,
     required this.yoloBytes,
-    required this.landmarkBytes,
+    this.landmarkBytes,
     required this.modeName,
     required this.landmarkModelName,
     required this.detectorConf,
@@ -53,8 +54,13 @@ class _DetectionIsolateStartupData {
 /// On-device pose detection and landmark estimation using TensorFlow Lite.
 ///
 /// Implements a two-stage pipeline:
-/// 1. YOLOv8n person detector to find bounding boxes
+/// 1. YOLOX-tiny person detector to find bounding boxes
 /// 2. BlazePose model to extract 33 body keypoints per detected person
+///    (skipped in [PoseMode.boxes])
+///
+/// The model files come from [PoseModels] (by default the app's bundled
+/// assets, see `dart run pose_detection:download_models`). Only the files the
+/// options need are loaded: [modelFilesFor].
 ///
 /// All inference runs in a background isolate, keeping the UI thread free.
 ///
@@ -68,7 +74,7 @@ class _DetectionIsolateStartupData {
 /// await detector.dispose();
 /// ```
 class PoseDetector {
-  static const String _packageVersion = '3.1.0';
+  static const String _packageVersion = '4.0.0';
   static const String _pipelineVersion = 'pipeline_v2';
 
   /// Version key for the default pose detection pipeline.
@@ -84,6 +90,16 @@ class PoseDetector {
     return 'pose_detection:$_packageVersion:mode=${mode.name}:'
         'landmarkModel=${landmarkModel.name}:$_pipelineVersion';
   }
+
+  /// The model files [initialize] loads with these options: the person
+  /// detector, plus the landmark model unless [mode] is [PoseMode.boxes].
+  ///
+  /// Pass it to [PoseModels.download] to fetch exactly these files ahead of
+  /// time.
+  static List<String> modelFilesFor({
+    PoseMode mode = PoseMode.boxesAndLandmarks,
+    PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
+  }) => poseModelFilesFor(mode: mode, landmarkModel: landmarkModel);
 
   _PoseDetectorWorker? _worker;
 
@@ -108,7 +124,7 @@ class PoseDetector {
   static Future<PoseDetector> create({
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.64,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -121,6 +137,12 @@ class PoseDetector {
     // Web-only; accepted here for API parity but ignored on native.
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
+
+    /// Where the model files come from. Null uses [PoseModels.bundled]: the
+    /// files the app bundled with `dart run pose_detection:download_models`.
+    /// Only the files this configuration needs ([modelFilesFor]) are loaded.
+    /// A file that cannot be loaded throws a [PoseModelException].
+    PoseModels? models,
   }) async {
     final detector = PoseDetector();
     await detector.initialize(
@@ -136,6 +158,7 @@ class PoseDetector {
       accelerators: accelerators,
       precision: precision,
       enableSegmentation: enableSegmentation,
+      models: models,
     );
     return detector;
   }
@@ -148,13 +171,15 @@ class PoseDetector {
 
   /// Initializes the pose detector by loading TensorFlow Lite models.
   ///
+  /// Loads [modelFilesFor] from [models] (default [PoseModels.bundled]).
+  ///
   /// Must be called before [detect] or [detectFromMat].
   /// On native platforms, calling [initialize] twice without [dispose] throws
   /// [StateError]. On web, the existing models are disposed and reinitialized.
   Future<void> initialize({
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.64,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -167,23 +192,23 @@ class PoseDetector {
     // Web-only; accepted here for API parity but ignored on native.
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
+
+    /// Where the model files come from. Null uses [PoseModels.bundled]: the
+    /// files the app bundled with `dart run pose_detection:download_models`.
+    /// Only the files this configuration needs ([modelFilesFor]) are loaded.
+    /// A file that cannot be loaded throws a [PoseModelException].
+    PoseModels? models,
   }) async {
     if (isReady) {
       throw StateError('PoseDetector already initialized');
     }
 
-    const yoloPath =
-        'packages/pose_detection/assets/models/yolov8n_float32.tflite';
-    final String landmarkPath =
-        'packages/pose_detection/assets/models/pose_landmark_${landmarkModel.name}.tflite';
-
-    final results = await Future.wait([
-      rootBundle.load(yoloPath),
-      rootBundle.load(landmarkPath),
-    ]);
-
-    final yoloBytes = results[0].buffer.asUint8List();
-    final landmarkBytes = results[1].buffer.asUint8List();
+    final results = await loadPoseModelFiles(
+      models ?? PoseModels.bundled(),
+      modelFilesFor(mode: mode, landmarkModel: landmarkModel),
+    );
+    final yoloBytes = results[0];
+    final landmarkBytes = results.length > 1 ? results[1] : null;
 
     await initializeFromBuffers(
       yoloBytes: yoloBytes,
@@ -210,14 +235,16 @@ class PoseDetector {
   /// provided model data.
   ///
   /// Parameters:
-  /// - [yoloBytes]: Raw bytes of the YOLOv8n person detection TFLite model
-  /// - [landmarkBytes]: Raw bytes of the BlazePose landmark TFLite model
+  /// - [yoloBytes]: Raw bytes of the YOLOX-tiny person detection TFLite
+  ///   model ([poseDetectorModelFile])
+  /// - [landmarkBytes]: Raw bytes of the BlazePose landmark TFLite model.
+  ///   Required unless [mode] is [PoseMode.boxes], which never uses it.
   Future<void> initializeFromBuffers({
     required Uint8List yoloBytes,
-    required Uint8List landmarkBytes,
+    Uint8List? landmarkBytes,
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.64,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -230,6 +257,9 @@ class PoseDetector {
   }) async {
     if (isReady) {
       throw StateError('PoseDetector already initialized');
+    }
+    if (landmarkBytes == null && mode != PoseMode.boxes) {
+      throw ArgumentError.notNull('landmarkBytes');
     }
 
     // The interpreter path forces a single slot unless delegates are disabled
@@ -465,7 +495,7 @@ class PoseDetector {
 
     try {
       final yoloBytes = data.yoloBytes.materialize().asUint8List();
-      final landmarkBytes = data.landmarkBytes.materialize().asUint8List();
+      final landmarkBytes = data.landmarkBytes?.materialize().asUint8List();
 
       final mode = PoseMode.values.firstWhere((m) => m.name == data.modeName);
       final landmarkModel = PoseLandmarkModel.values.firstWhere(
@@ -607,7 +637,7 @@ class _PoseDetectorWorker extends IsolateWorkerBase {
 
   Future<void> initialize({
     required Uint8List yoloBytes,
-    required Uint8List landmarkBytes,
+    required Uint8List? landmarkBytes,
     required PoseMode mode,
     required PoseLandmarkModel landmarkModel,
     required double detectorConf,
@@ -627,7 +657,9 @@ class _PoseDetectorWorker extends IsolateWorkerBase {
         _DetectionIsolateStartupData(
           sendPort: sendPort,
           yoloBytes: TransferableTypedData.fromList([yoloBytes]),
-          landmarkBytes: TransferableTypedData.fromList([landmarkBytes]),
+          landmarkBytes: landmarkBytes == null
+              ? null
+              : TransferableTypedData.fromList([landmarkBytes]),
           modeName: mode.name,
           landmarkModelName: landmarkModel.name,
           detectorConf: detectorConf,

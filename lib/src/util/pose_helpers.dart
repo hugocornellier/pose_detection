@@ -3,10 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter_litert/flutter_litert.dart';
 import '../types.dart';
 
-/// Returns the asset path for the given [PoseLandmarkModel] variant.
-String poseLandmarkModelPath(PoseLandmarkModel model) =>
-    'packages/pose_detection/assets/models/pose_landmark_${model.name}.tflite';
-
 /// Parses raw BlazePose model outputs from flat Float32List buffers into
 /// structured [PoseLandmarks].
 ///

@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:flutter_litert/flutter_litert.dart';
 import 'package:web/web.dart' as web;
 
+import '../model_loading/pose_detection_models.dart';
+import '../pose_model_files.dart';
 import '../types.dart';
 import '../util/pose_helpers.dart';
 import '../models/person_detector_web.dart';
@@ -58,7 +60,7 @@ class WebDetectTimings {
 /// Web implementation of the on-device pose detector.
 ///
 /// Implements the same two-stage pipeline as the native version:
-/// 1. YOLOv8n person detector to find bounding boxes
+/// 1. YOLOX-tiny person detector to find bounding boxes
 /// 2. BlazePose model to extract 33 body keypoints per detected person
 ///
 /// Key differences from native:
@@ -80,7 +82,7 @@ class WebDetectTimings {
 /// await detector.dispose();
 /// ```
 class PoseDetector with WebGpuFallback {
-  static const String _packageVersion = '3.1.0';
+  static const String _packageVersion = '4.0.0';
   static const String _pipelineVersion = 'pipeline_v2';
 
   /// Version key for the default pose detection pipeline.
@@ -97,12 +99,20 @@ class PoseDetector with WebGpuFallback {
         'landmarkModel=${landmarkModel.name}:$_pipelineVersion';
   }
 
-  final YoloV8PersonDetector _yolo = YoloV8PersonDetector();
+  /// The model files a detector with this [mode] and [landmarkModel] loads:
+  /// the person detector, plus the landmark model unless [mode] is
+  /// [PoseMode.boxes]. Pass it to [PoseModels.download] or the
+  /// download_models CLI to fetch only what the app uses.
+  static List<String> modelFilesFor({
+    PoseMode mode = PoseMode.boxesAndLandmarks,
+    PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
+  }) => poseModelFilesFor(mode: mode, landmarkModel: landmarkModel);
+
+  final YoloxPersonDetector _yolo = YoloxPersonDetector();
   late final PoseLandmarkModelRunner _lm;
 
   PoseMode _mode = PoseMode.boxesAndLandmarks;
-  PoseLandmarkModel _landmarkModel = PoseLandmarkModel.heavy;
-  double _detectorConf = 0.5;
+  double _detectorConf = 0.64;
   double _detectorIou = 0.45;
   int _maxDetections = 10;
   double _minLandmarkScore = 0.5;
@@ -111,6 +121,10 @@ class PoseDetector with WebGpuFallback {
   String _liteRtAccelerator = 'auto';
 
   bool _isInitialized = false;
+
+  /// Model bytes kept for [swapToWasm], which recompiles both models.
+  Uint8List? _yoloBytes;
+  Uint8List? _landmarkBytes;
 
   /// Canvas for person crop/resize to 256x256 for landmark extraction.
   web.HTMLCanvasElement? _cropCanvas;
@@ -139,7 +153,7 @@ class PoseDetector with WebGpuFallback {
   static Future<PoseDetector> create({
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.64,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -153,6 +167,7 @@ class PoseDetector with WebGpuFallback {
     bool enableSegmentation = false,
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
+    PoseModels? models,
   }) async {
     final detector = PoseDetector();
     await detector.initialize(
@@ -165,22 +180,30 @@ class PoseDetector with WebGpuFallback {
       performanceConfig: performanceConfig,
       useLiteRt: useLiteRt,
       liteRtAccelerator: liteRtAccelerator,
+      models: models,
     );
     return detector;
   }
 
   /// Initializes the pose detector by loading TensorFlow Lite models.
   ///
+  /// [models] says where the model files come from (default
+  /// [PoseModels.bundled]: the app's own assets, put there at build time by
+  /// `dart run pose_detection:download_models`). Only the files this
+  /// configuration uses are loaded ([modelFilesFor]): [PoseMode.boxes] loads
+  /// no landmark model.
+  ///
   /// On web, this initializes the selected browser runtime. The LiteRT.js path
   /// is the default; the legacy tflite-js path still uses [initializeWeb].
   /// Must be called before [detect].
   /// If already initialized, will dispose existing models and reinitialize.
   ///
-  /// Throws an exception if model loading fails.
+  /// Throws [PoseModelException] if a model file cannot be obtained, or
+  /// another exception if a model fails to load.
   Future<void> initialize({
     PoseMode mode = PoseMode.boxesAndLandmarks,
     PoseLandmarkModel landmarkModel = PoseLandmarkModel.heavy,
-    double detectorConf = 0.5,
+    double detectorConf = 0.64,
     double detectorIou = 0.45,
     int maxDetections = 10,
     double minLandmarkScore = 0.5,
@@ -194,13 +217,13 @@ class PoseDetector with WebGpuFallback {
     bool enableSegmentation = false,
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
+    PoseModels? models,
   }) async {
     if (_isInitialized) {
       await dispose();
     }
 
     _mode = mode;
-    _landmarkModel = landmarkModel;
     _detectorConf = detectorConf;
     _detectorIou = detectorIou;
     _maxDetections = maxDetections;
@@ -209,21 +232,18 @@ class PoseDetector with WebGpuFallback {
     _useLiteRt = useLiteRt;
     _liteRtAccelerator = liteRtAccelerator;
 
+    final List<Uint8List> bytes = await loadPoseModelFiles(
+      models ?? PoseModels.bundled(),
+      modelFilesFor(mode: mode, landmarkModel: landmarkModel),
+    );
+    _yoloBytes = bytes[0];
+    _landmarkBytes = bytes.length > 1 ? bytes[1] : null;
+
     // Initialize TFLite.js WASM runtime (no-op on the LiteRT.js path;
     // kept for the legacy tflite-js path when useLiteRt is false).
     await initializeWeb();
 
-    await _lm.initialize(
-      _landmarkModel,
-      performanceConfig: _performanceConfig,
-      useLiteRt: _useLiteRt,
-      liteRtAccelerator: _liteRtAccelerator,
-    );
-    await _yolo.initialize(
-      performanceConfig: _performanceConfig,
-      useLiteRt: _useLiteRt,
-      liteRtAccelerator: _liteRtAccelerator,
-    );
+    await _initRunners(useLiteRt: _useLiteRt, accelerator: _liteRtAccelerator);
 
     // Create canvas for person crop/resize
     _cropCanvas = web.HTMLCanvasElement();
@@ -280,16 +300,29 @@ class PoseDetector with WebGpuFallback {
       // Best-effort: an interpreter that already errored may not dispose
       // cleanly. Continue to re-init regardless.
     }
-    await _lm.initialize(
-      _landmarkModel,
+    await _initRunners(useLiteRt: true, accelerator: 'wasm');
+  }
+
+  /// Compiles the loaded model bytes: the landmark runner only when a
+  /// landmark model was loaded (not in [PoseMode.boxes]).
+  Future<void> _initRunners({
+    required bool useLiteRt,
+    required String accelerator,
+  }) async {
+    final Uint8List? landmarkBytes = _landmarkBytes;
+    if (landmarkBytes != null) {
+      await _lm.initializeFromBuffer(
+        landmarkBytes,
+        performanceConfig: _performanceConfig,
+        useLiteRt: useLiteRt,
+        liteRtAccelerator: accelerator,
+      );
+    }
+    await _yolo.initializeFromBuffer(
+      _yoloBytes!,
       performanceConfig: _performanceConfig,
-      useLiteRt: true,
-      liteRtAccelerator: 'wasm',
-    );
-    await _yolo.initialize(
-      performanceConfig: _performanceConfig,
-      useLiteRt: true,
-      liteRtAccelerator: 'wasm',
+      useLiteRt: useLiteRt,
+      liteRtAccelerator: accelerator,
     );
   }
 
@@ -300,6 +333,8 @@ class PoseDetector with WebGpuFallback {
   Future<void> dispose() async {
     await _yolo.dispose();
     await _lm.dispose();
+    _yoloBytes = null;
+    _landmarkBytes = null;
     _cropCanvas = null;
     _cropCtx = null;
     _isInitialized = false;

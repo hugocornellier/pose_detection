@@ -60,7 +60,7 @@ void main() {
   }
 
   test('pose BGR->Float32 conversion: SIMD vs pure-Dart', () {
-    bench(640); // YOLO person-detector input
+    bench(512); // YOLOX person-detector input
     bench(256); // landmark input
   });
 }

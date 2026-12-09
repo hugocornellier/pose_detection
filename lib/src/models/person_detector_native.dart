@@ -5,12 +5,14 @@ import 'package:flutter_litert/native.dart';
 import '../util/native_image_utils.dart';
 import 'person_detector_base.dart';
 
-/// YOLOv8n-based person detector for Stage 1 of the pose detection pipeline.
+/// YOLOX-tiny person detector for Stage 1 of the pose detection pipeline.
 ///
-/// Detects persons in images and returns bounding boxes. Uses the YOLOv8n model
-/// trained on COCO dataset with 640x640 input resolution. Runs asynchronously
-/// via IsolateInterpreter for better performance.
-class YoloV8PersonDetector extends PersonDetectorBase {
+/// Detects persons in images and returns bounding boxes. Uses Megvii's
+/// YOLOX-tiny (COCO, 512x512 input), converted to TFLite with the box decoding
+/// in the graph: one output `[1, 84, 5376]` (cx, cy, w, h normalized to the
+/// input, the person score, then 79 zero channels: the YOLOv8 layout). Input
+/// is a centered letterbox (gray 114 padding), RGB in [0, 1].
+class YoloxPersonDetector extends PersonDetectorBase {
   IsolateInterpreter? _iso;
   Delegate? _delegate;
 
@@ -33,32 +35,9 @@ class YoloV8PersonDetector extends PersonDetectorBase {
   /// COCO dataset class ID for the "person" class.
   static const int cocoPersonClassId = 0;
 
-  /// Initializes the YOLOv8 person detector by loading the model.
-  ///
-  /// Parameters:
-  /// - [performanceConfig]: Optional performance configuration for TFLite delegates.
-  ///   Defaults to no delegates (backward compatible). Use [PerformanceConfig.xnnpack()]
-  ///   for CPU optimization.
-  ///
-  /// Loads the YOLOv8n model from assets, allocates tensors, and creates
-  /// an IsolateInterpreter for async inference. Must be called before [detect].
-  ///
-  /// If already initialized, this will dispose the previous instance first.
-  ///
-  /// Throws an exception if the model fails to load.
-  Future<void> initialize({PerformanceConfig? performanceConfig}) async {
-    const String assetPath =
-        'packages/pose_detection/assets/models/yolov8n_float32.tflite';
-    if (isInitializedFlag) await dispose();
-    await _initWith(
-      (options) => Interpreter.fromAsset(assetPath, options: options),
-      performanceConfig,
-      useIsolateInterpreter: true,
-    );
-  }
-
-  /// Initializes from pre-loaded model bytes (used inside a background isolate
-  /// where Flutter asset loading is not available).
+  /// Initializes from the model bytes ([modelBytes], loaded by [PoseModels]
+  /// on the calling isolate and sent to the background isolate). Must be
+  /// called before [detect]; a second call disposes the previous instance.
   ///
   /// When [useCompiledModel] is true, a LiteRT Next [CompiledModel] backs
   /// inference instead of an [Interpreter]. [compiledForceCpu] pins the
@@ -220,7 +199,7 @@ class YoloV8PersonDetector extends PersonDetectorBase {
     bool personOnly = true,
   }) async {
     if (!isInitializedFlag || (interpreter == null && _compiled == null)) {
-      throw StateError('YoloV8PersonDetector not initialized.');
+      throw StateError('YoloxPersonDetector not initialized.');
     }
 
     final (cv.Mat letter, double r, int dw, int dh) =
@@ -265,8 +244,9 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       dh: dh,
       imageWidth: imageWidth,
       imageHeight: imageHeight,
-      // The bundled YOLOv8 graph ends its class channels with LOGISTIC, so its
-      // output values and the public threshold are both probabilities.
+      // The YOLOX graph outputs objectness * class probability as the person
+      // score, so the output values and the public threshold are both
+      // probabilities.
       confThres: confThres,
       scoresAreProbabilities: true,
       iouThres: iouThres,

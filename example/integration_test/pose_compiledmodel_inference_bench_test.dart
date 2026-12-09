@@ -1,7 +1,7 @@
 // ignore_for_file: avoid_print
 
 // Inference-only micro-benchmark: CompiledModel {cpu} vs {gpu,cpu} for every
-// pose model (YOLOv8 person detector + lite/full/heavy BlazePose landmark).
+// pose model (YOLOX-tiny person detector + lite/full/heavy BlazePose landmark).
 //
 // Isolates raw CompiledModel.runAsync latency from the rest of the pipeline so
 // we can see, per model, whether GPU beats CPU and whether GPU compilation even
@@ -24,10 +24,10 @@ const int iterations = 50;
 const int warmupIterations = 15;
 
 const Map<String, String> modelAssets = {
-  'yolo': 'packages/pose_detection/assets/models/yolov8n_float32.tflite',
-  'lite': 'packages/pose_detection/assets/models/pose_landmark_lite.tflite',
-  'full': 'packages/pose_detection/assets/models/pose_landmark_full.tflite',
-  'heavy': 'packages/pose_detection/assets/models/pose_landmark_heavy.tflite',
+  'yolo': 'assets/pose_detection/models/yolox_tiny_person_512_float32.tflite',
+  'lite': 'assets/pose_detection/models/pose_landmark_lite.tflite',
+  'full': 'assets/pose_detection/models/pose_landmark_full.tflite',
+  'heavy': 'assets/pose_detection/models/pose_landmark_heavy.tflite',
 };
 
 double _p50(List<int> t) {

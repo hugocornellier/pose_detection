@@ -3,26 +3,26 @@
 import 'dart:js_interop';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:web/web.dart' as web;
 import 'package:flutter_litert/flutter_litert.dart';
 
 import 'person_detector_base.dart';
 
-/// Web implementation of YOLOv8n person detector.
+/// Web implementation of the YOLOX-tiny person detector (512x512 input, one
+/// `[1, 84, 5376]` output: cx, cy, w, h, the person score, 79 zero channels).
 ///
 /// Uses Canvas API for image preprocessing instead of OpenCV.
 /// On the LiteRT.js path, runs on WebGPU when available and falls back to
 /// SIMD-WASM otherwise. The legacy tflite-js path is CPU/WASM only.
 /// Uses browser runtimes directly (no [IsolateInterpreter] on web).
-class YoloV8PersonDetector extends PersonDetectorBase {
+class YoloxPersonDetector extends PersonDetectorBase {
   web.HTMLCanvasElement? _canvasElement;
   web.CanvasRenderingContext2D? _canvasCtx;
 
   /// COCO dataset class ID for the "person" class.
   static const int cocoPersonClassId = 0;
 
-  /// Optional LiteRT.js-backed interpreter; non-null when [initialize] was
+  /// Optional LiteRT.js-backed interpreter; non-null when [initializeFromBuffer] was
   /// called with [useLiteRt: true].
   LiteRtInterpreter? _liteRtItp;
 
@@ -36,38 +36,36 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       _liteRtItp != null ? _activeAccelerator : null;
 
   /// Reusable Float32List output buffer for the LiteRT.js path (avoids
-  /// allocating a 705k-float buffer on every detect call).
+  /// allocating the output buffer on every detect call).
   Float32List? _liteRtOutputFlat;
 
-  /// Initializes the YOLOv8 person detector by loading the model.
+  /// Initializes the person detector from the model bytes ([modelBytes],
+  /// loaded by [PoseModels]).
   ///
   /// Parameters:
   /// - [performanceConfig]: Accepted for API compatibility. Web runtime
   ///   selection is controlled by [useLiteRt] and [liteRtAccelerator].
   ///
-  /// Loads the YOLOv8n model from assets, allocates tensors, and creates
-  /// a canvas element for letterbox preprocessing. Must be called before [detect].
-  ///
-  /// If already initialized, this will dispose the previous instance first.
+  /// Allocates tensors and creates a canvas element for letterbox
+  /// preprocessing. Must be called before [detect]. If already initialized,
+  /// this disposes the previous instance first.
   ///
   /// Throws an exception if the model fails to load.
-  Future<void> initialize({
+  Future<void> initializeFromBuffer(
+    Uint8List modelBytes, {
     PerformanceConfig? performanceConfig,
     bool useLiteRt = true,
     String liteRtAccelerator = 'auto',
   }) async {
-    const String assetPath =
-        'packages/pose_detection/assets/models/yolov8n_float32.tflite';
     if (isInitializedFlag) await dispose();
 
     if (useLiteRt) {
-      final ByteData raw = await rootBundle.load(assetPath);
       // 'auto' picks WebGPU only on Chromium with a hardware adapter (see
       // resolveWebAccelerator); flutter_litert still falls back to WASM when
       // the WebGPU compile fails (e.g., unsupported ops).
       final String resolved = await resolveWebAccelerator(liteRtAccelerator);
       final lrt = await LiteRtInterpreter.fromBytes(
-        raw.buffer.asUint8List(),
+        modelBytes,
         accelerator: resolved,
       );
       _liteRtItp = lrt;
@@ -89,7 +87,7 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       _liteRtOutputFlat = Float32List(outElems);
     } else {
       final options = InterpreterOptions();
-      final itp = await Interpreter.fromAsset(assetPath, options: options);
+      final itp = await Interpreter.fromBytes(modelBytes, options: options);
       interpreter = itp;
       itp.allocateTensors();
 
@@ -160,7 +158,7 @@ class YoloV8PersonDetector extends PersonDetectorBase {
     void Function(int us)? timingInferUs,
   }) async {
     if (!isInitializedFlag || (interpreter == null && _liteRtItp == null)) {
-      throw StateError('YoloV8PersonDetector not initialized.');
+      throw StateError('YoloxPersonDetector not initialized.');
     }
 
     final Stopwatch sw = (timingPreUs != null || timingInferUs != null)
@@ -199,6 +197,8 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       sw.start();
     }
 
+    final layout = outputLayout();
+
     // Run inference
     if (_liteRtItp != null) {
       final out = _liteRtOutputFlat!;
@@ -212,9 +212,9 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       }
       return postProcessDetectionsFlat(
         out,
-        channels: outShapes[0][1],
-        anchors: outShapes[0][2],
-        channelMajor: true,
+        channels: layout.channels,
+        anchors: layout.anchors,
+        channelMajor: layout.channelMajor,
         inputWidth: inW,
         inputHeight: inH,
         r: lb.scale,
@@ -239,8 +239,11 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       timingInferUs(sw.elapsedMicroseconds);
     }
 
-    return postProcessDetections(
-      outputs: cachedOutputs!.values.toList(),
+    return postProcessDetectionsFlat(
+      flattenDynamicTensor(cachedOutputs![0]),
+      channels: layout.channels,
+      anchors: layout.anchors,
+      channelMajor: layout.channelMajor,
       inputWidth: inW,
       inputHeight: inH,
       r: lb.scale,
@@ -251,7 +254,6 @@ class YoloV8PersonDetector extends PersonDetectorBase {
       confThres: confThres,
       scoresAreProbabilities: true,
       iouThres: iouThres,
-      topkPreNms: 0,
       maxDet: maxDet,
       filterClassId: personOnly ? cocoPersonClassId : null,
     );
