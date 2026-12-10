@@ -130,6 +130,12 @@ DropdownMenuItem<T> _whiteItem<T>(T value, String label) => DropdownMenuItem<T>(
   child: Text(label, style: const TextStyle(color: Colors.white)),
 );
 
+/// Where the example gets its model files: the copies bundled with
+/// `dart run pose_detection:download_models`, and a verified, cached download
+/// for any other file. One instance, so concurrent loads of a file share one
+/// download.
+final PoseModels exampleModels = PoseModels.bundledThenDownload();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(
@@ -314,6 +320,7 @@ class _ExampleState extends State<Example> {
   Size? _originalSize;
 
   bool _isLoading = false;
+  String? _downloadStatus;
 
   int? _detectionTimeMs;
   int? _totalTimeMs;
@@ -331,13 +338,41 @@ class _ExampleState extends State<Example> {
     try {
       await _poseDetector?.dispose();
       _poseDetector = PoseDetector();
+      // Models bundled with `dart run pose_detection:download_models` are read
+      // from the app's assets; any other file (for example a landmark model
+      // the app did not bundle) is downloaded once, verified and cached.
+      // Downloading ahead of initialize() shows the progress.
+      final files = PoseDetector.modelFilesFor(
+        mode: _detectionMode,
+        landmarkModel: _detectionModel,
+      );
+      if ((await exampleModels.missing(files)).isNotEmpty) {
+        await exampleModels.download(
+          files,
+          onProgress: (progress) {
+            if (!mounted) return;
+            final mb = (progress.bytes / 1024 / 1024).toStringAsFixed(1);
+            final totalMb = (progress.totalBytes / 1024 / 1024).toStringAsFixed(
+              1,
+            );
+            setState(
+              () => _downloadStatus =
+                  'Downloading ${progress.file}: $mb / $totalMb MB',
+            );
+          },
+        );
+      }
       await _poseDetector!.initialize(
         mode: _detectionMode,
+        models: exampleModels,
         landmarkModel: _detectionModel,
         useCompiledModel: true,
       );
-    } catch (_) {}
-    setState(() {});
+    } catch (e) {
+      debugPrint('Pose detector init failed: $e');
+    }
+    if (!mounted) return;
+    setState(() => _downloadStatus = null);
   }
 
   @override
@@ -616,6 +651,16 @@ class _ExampleState extends State<Example> {
               color: Colors.black54,
               child: const Center(child: CircularProgressIndicator()),
             ),
+          if (_downloadStatus != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: Text(
+                _downloadStatus!,
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
         ],
       ),
     );
@@ -884,6 +929,7 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
     try {
       await _poseDetector!.initialize(
         mode: _detectionMode,
+        models: exampleModels,
         landmarkModel: _detectionModel,
         performanceConfig: _perfConfig,
         useCompiledModel: _useCompiledModel,
@@ -903,6 +949,7 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
       _poseDetector = PoseDetector();
       await _poseDetector!.initialize(
         mode: _detectionMode,
+        models: exampleModels,
         landmarkModel: _detectionModel,
         performanceConfig: _perfConfig,
         useCompiledModel: false,
@@ -1201,6 +1248,7 @@ class _LiveCameraScreenState extends State<LiveCameraScreen> {
         _poseDetector = PoseDetector();
         await _poseDetector!.initialize(
           mode: _detectionMode,
+          models: exampleModels,
           landmarkModel: _detectionModel,
           performanceConfig: _perfConfig,
           useCompiledModel: false,
@@ -1575,6 +1623,7 @@ class _VideoFileScreenState extends State<VideoFileScreen> {
     try {
       final detector = await PoseDetector.create(
         mode: _detectionMode,
+        models: exampleModels,
         landmarkModel: _detectionModel,
         performanceConfig: const PerformanceConfig.xnnpack(),
       );
@@ -1608,6 +1657,7 @@ class _VideoFileScreenState extends State<VideoFileScreen> {
     await old?.dispose();
     _detector = await PoseDetector.create(
       mode: _detectionMode,
+      models: exampleModels,
       landmarkModel: _detectionModel,
       performanceConfig: const PerformanceConfig.xnnpack(),
     );

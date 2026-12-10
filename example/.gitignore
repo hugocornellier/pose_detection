@@ -47,3 +47,7 @@ app.*.map.json
 
 # Benchmark results
 /benchmark_results/
+
+# Models fetched by `dart run pose_detection:download_models`
+assets/pose_detection/models/*
+!assets/pose_detection/models/.gitkeep

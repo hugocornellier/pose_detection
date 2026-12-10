@@ -11,7 +11,9 @@
 <a href="https://github.com/hugocornellier/pose_detection/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-007A88.svg?logo=apache" alt="License"></a>
 </p>
 
-Flutter plugin for on-device, multi-person pose detection and landmark estimation using TensorFlow Lite. Uses YOLOv8n for person detection and Google's [BlazePose](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) for 33-keypoint landmark extraction.
+Flutter plugin for on-device, multi-person pose detection and landmark estimation using TensorFlow Lite. Uses Megvii's [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX) for person detection and Google's [BlazePose](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) for 33-keypoint landmark extraction. Both are Apache 2.0, like the package code; see [Model sources and licences](#model-sources-and-licences).
+The model files are bundled with your app or downloaded once and cached; see
+[Getting the models](#getting-the-models).
 
 <p align="center">
   <img src="assets/screenshots/demo.webp" alt="On-device pose detection tracking a soccer player, built with pose_detection" width="420">
@@ -27,7 +29,9 @@ import 'dart:typed_data';
 import 'package:pose_detection/pose_detection.dart';
 
 Future main() async {
-  // One-step construction and initialization
+  // One-step construction and initialization. Reads the models your app
+  // bundled with `dart run pose_detection:download_models`; see
+  // "Getting the models".
   final PoseDetector detector = await PoseDetector.create(
     mode: PoseMode.boxesAndLandmarks,
     landmarkModel: PoseLandmarkModel.heavy,
@@ -75,14 +79,169 @@ await detector.initialize(
 
 Refer to the [sample code](https://pub.dev/packages/pose_detection/example) on the pub.dev example tab for a more in-depth example.
 
+## Getting the models
+
+The package ships no model files. By default your app bundles the models it
+uses at build time, and `initialize()` reads them from the app's assets with no
+network at runtime. Runtime downloads are opt-in.
+
+| File | Size | Needed for | Licence |
+|------|------|------------|---------|
+| `yolox_tiny_person_512_float32.tflite` | 20.3 MB | person detector, every mode | Apache 2.0 (Megvii YOLOX) |
+| `pose_landmark_lite.tflite` | 2.8 MB | `PoseLandmarkModel.lite` | Apache 2.0 (Google MediaPipe) |
+| `pose_landmark_full.tflite` | 6.4 MB | `PoseLandmarkModel.full` | Apache 2.0 (Google MediaPipe) |
+| `pose_landmark_heavy.tflite` | 27.7 MB | `PoseLandmarkModel.heavy` (the default) | Apache 2.0 (Google MediaPipe) |
+
+`initialize()` loads only what the detector's configuration needs: the person
+detector, plus the landmark model you pick unless `mode` is `PoseMode.boxes`.
+`PoseDetector.modelFilesFor(mode: ..., landmarkModel: ...)` returns that list,
+and `dart run pose_detection:download_models --list` prints the table with
+SHA-256 sums.
+
+The files come from the
+[`models-v3` release](https://github.com/hugocornellier/pose_detection/releases/tag/models-v3),
+with the BlazePose files also on
+[Hugging Face](https://huggingface.co/hugocornellier/pose_detection-models)
+as a backup host. Every file is checked against its SHA-256, whichever host
+served it.
+
+**A. Bundled, chosen for you (the default)**
+
+From your app's root folder:
+
+```bash
+dart run pose_detection:download_models
+```
+
+The command scans your `lib/` for the pose_detection API you use
+(`PoseDetector`, `PoseLandmarkModel.lite`, `mode: PoseMode.boxes`, ...), prints
+what it found and why, downloads only those files into
+`assets/pose_detection/models/` and adds that folder to your `pubspec.yaml`
+assets (`--no-pubspec` to skip). When a choice is not a constant (for example
+`landmarkModel: userChoice`), it bundles every model that choice could need.
+Then:
+
+```dart
+final detector = await PoseDetector.create(); // = models: PoseModels.bundled()
+```
+
+Run the command again whenever you change which models your code uses.
+
+**B. Bundled, chosen by you**
+
+```bash
+dart run pose_detection:download_models --models yolox_tiny_person_512_float32.tflite,pose_landmark_lite.tflite
+# or every file:
+dart run pose_detection:download_models --all
+```
+
+The runtime code is the same as A. Asking for a model that was not bundled
+throws a `PoseModelException` with reason `notBundled`, whose message gives
+the exact command and `pubspec.yaml` line that add it.
+
+**C. Downloaded at runtime**
+
+No build step. The files are downloaded on first use (or when you call
+`download`), checked and cached in the app's support folder (browser storage
+on the web):
+
+```dart
+final models = PoseModels.download();
+final files = PoseDetector.modelFilesFor(landmarkModel: PoseLandmarkModel.full);
+if ((await models.missing(files)).isNotEmpty) {
+  await models.download(files, onProgress: (p) {
+    print('${p.file}: ${(p.fraction * 100).round()}%'); // reaches 1.0
+  });
+}
+final detector = await PoseDetector.create(
+  landmarkModel: PoseLandmarkModel.full,
+  models: models,
+);
+// models.isAvailable(file), models.remove(file), models.clearCache()
+```
+
+Each host gets 3 attempts (waiting 1 s, then 2 s, doubling) for network errors,
+timeouts, HTTP 408, 429 and 5xx and wrong bytes; a 403 or 404 moves to the
+next host at once. `hosts:` replaces the default hosts; spread
+`PoseModels.defaultHosts` to keep them as fallbacks:
+
+```dart
+PoseModels.download(
+  hosts: ['https://models.example.com/pose', ...PoseModels.defaultHosts],
+  attemptsPerHost: 3,
+  timeout: const Duration(seconds: 30),
+);
+```
+
+A host is a base URL; the file name is appended to it. Your own host can serve
+any subset of the files: the SHA-256 check makes every host safe.
+
+**D. Some bundled, some downloaded, the rest excluded**
+
+Bundle the person detector and the lite landmark model (the `--models` line of
+B, or A with only `PoseLandmarkModel.lite` in your code), download the heavy
+model only if the user asks for it, and never fetch anything else:
+
+```dart
+final models = PoseModels.bundledThenDownload(
+  allowedModels: {'pose_landmark_heavy.tflite'},
+);
+final detector = await PoseDetector.create(
+  landmarkModel: PoseLandmarkModel.heavy,
+  models: models,
+);
+```
+
+Bundled files are read from the assets; files in `allowedModels` are
+downloaded as in C. Anything else fails at once with reason `notAllowed`,
+without touching the network.
+
+**Your own source**
+
+```dart
+final models = PoseModels.custom((file) => myStorage.read(file));
+final detector = await PoseDetector.create(models: models);
+```
+
+The function gets a file name from the table above and returns its bytes
+(your own server with authentication, an expansion file, ...).
+
+### Network notes for runtime downloads (C and D)
+
+- **Android:** release builds need
+  `<uses-permission android:name="android.permission.INTERNET"/>` in
+  `android/app/src/main/AndroidManifest.xml` (debug builds have it already).
+- **macOS:** a sandboxed app needs
+  `<key>com.apple.security.network.client</key><true/>` in both
+  `macos/Runner/DebugProfile.entitlements` and `Release.entitlements`.
+- **iOS, Linux, Windows:** nothing to add.
+- **Web:** hosts must send CORS headers. The web default hosts
+  (`raw.githubusercontent.com` and Hugging Face) do; GitHub release downloads
+  do not.
+
+Without network access the download fails with a `PoseModelException`
+whose first line sums up every attempt (for example `GitHub 3x offline;
+Hugging Face 3x offline`) and then says what to fix. Bundle the models (A or
+B) for apps that must work offline.
+
+### Errors and the cache
+
+| Exception | When |
+|-----------|------|
+| `PoseModelException` | A model file cannot be loaded. `reason` is a `ModelErrorReason` (`notBundled`, `notAllowed`, `offline`, `timeout`, `notFound`, `httpError`, `checksumMismatch`, `cacheWriteFailed`); `attempts` lists every host tried; `message` names the file and what to do |
+
+`PoseModels.download()` and `PoseModels.bundledThenDownload()` manage the
+download cache (bundled assets are not part of it): `isAvailable(file)`,
+`remove(file)` and `clearCache()`.
+
 ## Pose Detection Modes
 
 This package supports two operation modes that determine what data is returned:
 
 | Mode                            | Description                                 | Output                        |
 | ------------------------------- | ------------------------------------------- | ----------------------------- |
-| **boxesAndLandmarks** (default) | Full two-stage detection (YOLO + BlazePose) | Bounding boxes + 33 landmarks |
-| **boxes**                       | Fast YOLO-only detection                    | Bounding boxes only           |
+| **boxesAndLandmarks** (default) | Full two-stage detection (YOLOX-tiny + BlazePose) | Bounding boxes + 33 landmarks |
+| **boxes**                       | Fast detector-only detection (YOLOX-tiny)         | Bounding boxes only           |
 
 ### Use boxes-only mode for faster detection
 
@@ -150,6 +309,9 @@ Choose the model that fits your performance needs:
 | **lite** | Fastest | Good |
 | **full** | Balanced | Better |
 | **heavy** | Slowest | Best |
+
+All three are Google MediaPipe BlazePose GHUM 3D models (Apache 2.0); see
+[Model sources and licences](#model-sources-and-licences).
 
 ## Pose Landmark Types
 
@@ -628,6 +790,7 @@ The main difference from native is how you load images:
 - On web, load an image as `Uint8List` (for example from a file picker, drag-and-drop, or network response) and call `detect(imageBytes)`.
 - `detectFromMat(...)`, `detectFromMatBytes(...)`, `detectFromCameraFrame(...)`, `detectFromCameraImage(...)`, and `detectFromFilepath(...)` are unsupported on web and throw `UnsupportedError`. Use `detect(imageBytes)` instead.
 - `interpreterPoolSize` and `performanceConfig` are accepted for API compatibility but are ignored on web.
+- Models: A and B (bundled assets) work the same on the web. For runtime downloads use `PoseModels.download()`; its web default hosts (`raw.githubusercontent.com` and Hugging Face) send CORS headers, and the files are cached in browser storage.
 
 ```dart
 final detector = await PoseDetector.create(
@@ -801,7 +964,54 @@ final detector = await PoseDetector.create(
   performanceConfig: PerformanceConfig.disabled,
 );
 ```
+## Model sources and licences
+
+The Dart code in this package is Apache 2.0 (see [`LICENSE`](LICENSE)). The model files are separate works, listed here file by file. All four are Apache 2.0 as well.
+
+| File | What it does | Original source (exact version) | Maker | Code licence | Weights licence | Training data and its terms | Commercial use | Our modifications | SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|---|
+| `pose_landmark_lite.tflite` | 33 body landmarks + segmentation, lite (BlazePose GHUM 3D) | Member `pose_landmarks_detector.tflite` of https://storage.googleapis.com/mediapipe-models/pose_landmarker/ `pose_landmarker_lite.task` (float16, version 1) | Google LLC (MediaPipe) | Apache-2.0 | Apache-2.0 ([BlazePose GHUM 3D model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf)) | Described in Google's model card | Yes (Apache-2.0 conditions) | Extracted from the `.task` zip as stored and renamed; bytes unchanged | `ad6cfd3c903eb31a` |
+| `pose_landmark_full.tflite` | Same, full | Member `pose_landmarks_detector.tflite` of `pose_landmarker_full.task` (float16, version 1), same location | Google LLC (MediaPipe) | Apache-2.0 | Apache-2.0 (same card) | Described in Google's model card | Yes (Apache-2.0 conditions) | Extracted as stored and renamed; bytes unchanged | `82be6d591b9dad7d` |
+| `pose_landmark_heavy.tflite` | Same, heavy | Member `pose_landmarks_detector.tflite` of `pose_landmarker_heavy.task` (float16, version 1), same location | Google LLC (MediaPipe) | Apache-2.0 | Apache-2.0 (same card) | Described in Google's model card | Yes (Apache-2.0 conditions) | Extracted as stored and renamed; bytes unchanged | `a0fe0e6cbaeb36b6` |
+| `yolox_tiny_person_512_float32.tflite` | Person detector (YOLOX-tiny, run at 512x512; the package keeps the person class) | `yolox_tiny.onnx` from https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx (SHA-256 `427cc366d34e27ff`) | Megvii Inc. | Apache-2.0 | Apache-2.0 (published by the project, whose repository is Apache-2.0) | COCO train2017 ([terms](https://cocodataset.org/#termsofuse): annotations CC BY 4.0, images under their Flickr licences) | Yes (Apache-2.0 conditions) | Converted from ONNX to TensorFlow Lite float32 with onnx2tf 2.6.9 and TensorFlow 2.22.0; input size changed from 416x416 to 512x512; the input conversion (RGB 0-1 to the BGR 0-255 the original expects) and the box decoding folded into the graph; output reduced to the person class, laid out as `[1, 84, 5376]` (box, person score, 79 zero channels). Not retrained | `7a0f0400b938dacf` |
+
+### What your app must do
+
+- **All four files (Apache-2.0):** give your users a copy of the Apache License 2.0 and keep the attributions to Google LLC / MediaPipe and Megvii / YOLOX, including the modification notice for the converted YOLOX-tiny file (Apache-2.0 section 4(b)). The package's [`NOTICE`](NOTICE) holds all of it. The first model load registers that text with Flutter's `LicenseRegistry` (as "pose_detection models"), so `showLicensePage` and `LicensePage` already list it; apps with their own licences screen should show `NOTICE` there.
+- **COCO:** the person detector was trained on COCO; the COCO annotations are CC BY 4.0 and the images remain under their own Flickr licences. This package ships no COCO images.
+
+### Where the files are hosted
+
+This package ships no model files on pub.dev. Each file is published unchanged as an asset of the [`models-v3` GitHub release](https://github.com/hugocornellier/pose_detection/releases/tag/models-v3), together with `LICENSE` and `NOTICE`. The three BlazePose files are also mirrored on Hugging Face at [hugocornellier/pose_detection-models](https://huggingface.co/hugocornellier/pose_detection-models), pinned to commit `00cc56371e88343aba445645ceab50577fd54d0b`. On the web, where GitHub release downloads send no CORS headers, the files come from `raw.githubusercontent.com` at the `models-v3` tag, then Hugging Face. Whichever host a file comes from, the downloader and `dart run pose_detection:download_models` check it against the SHA-256 in this package's built-in table.
+
+### Only the models you use
+
+An app gets only the models its code uses. `dart run pose_detection:download_models` with no flags (`--auto`) scans your app's `lib/` code and bundles only those files; `--models a,b` and `--all` choose explicitly. At runtime, `initialize()` loads only the person detector and, unless `mode` is `PoseMode.boxes`, the landmark model you configured (lite, full or heavy).
+
 ## Migration Guide
+
+### 4.0.0 breaking changes
+
+#### Models are no longer inside the package
+
+Pick how your app gets them (see [Getting the models](#getting-the-models)). To keep 3.x behaviour (everything offline, inside the app), run this once in your app's root folder and keep your code as it is:
+
+```bash
+dart run pose_detection:download_models
+```
+
+To download at runtime instead, pass `models:` to `create` or `initialize`:
+
+```dart
+final detector = await PoseDetector.create(
+  landmarkModel: PoseLandmarkModel.lite,
+  models: PoseModels.download(),
+);
+```
+
+#### New person detector
+
+The person detector is now YOLOX-tiny (`yolox_tiny_person_512_float32.tflite`, Apache 2.0); it replaces `yolov8n_float32.tflite`. The API is unchanged. The `detectorConf` default is now 0.64 (was 0.5): at 0.64 YOLOX-tiny keeps yolov8n's precision with the same person recall on COCO val2017 (0.518, yolov8n 0.516) and the same pose keypoint AP. Its box AP is lower (0.497, yolov8n 0.535), so boxes can be a little looser. `detectorIou` (0.45) and `maxDetections` (10) are unchanged. Boxes and scores differ slightly from 3.x, and so can the landmarks computed from them. If you passed `detectorConf: 0.5` yourself, consider 0.64.
 
 ### 3.0.0 breaking changes
 

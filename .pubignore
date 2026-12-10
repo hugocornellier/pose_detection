@@ -60,6 +60,14 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Model files: hosted in the models-v3 release (the BlazePose files also on
+# Hugging Face) and fetched by PoseModels.download() or
+# `dart run pose_detection:download_models`. They stay in git for the tests.
+assets/models/*.tflite
+
+# Web test harness for model loading: CI only.
+test_harness/
+
 # Screenshots (referenced via GitHub URLs in README)
 assets/screenshots/
 
@@ -83,3 +91,4 @@ example/linux/
 example/web/
 example/integration_test/
 example/test_driver/
+example/test/

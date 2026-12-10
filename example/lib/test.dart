@@ -6,6 +6,9 @@ Future main() async {
   // 1. initialize
   final PoseDetector detector = PoseDetector();
   await detector.initialize(
+    // The models bundled with `dart run pose_detection:download_models`, with
+    // a verified, cached download for any file that is not bundled.
+    models: PoseModels.bundledThenDownload(),
     mode: PoseMode.boxesAndLandmarks,
     landmarkModel: PoseLandmarkModel.heavy,
   );

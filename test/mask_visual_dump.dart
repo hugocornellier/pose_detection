@@ -158,7 +158,7 @@ Future<List<Map<String, dynamic>>> variantSweep(
     try {
       await d.initializeFromBuffers(
         yoloBytes: File(
-          '$root/assets/models/yolov8n_float32.tflite',
+          '$root/assets/models/yolox_tiny_person_512_float32.tflite',
         ).readAsBytesSync(),
         landmarkBytes: File(
           '$root/assets/models/pose_landmark_${model.name}.tflite',
@@ -197,7 +197,7 @@ Future<String> compiledPathCheck(String root, String imgPath) async {
   try {
     await d.initializeFromBuffers(
       yoloBytes: File(
-        '$root/assets/models/yolov8n_float32.tflite',
+        '$root/assets/models/yolox_tiny_person_512_float32.tflite',
       ).readAsBytesSync(),
       landmarkBytes: File(
         '$root/assets/models/pose_landmark_full.tflite',
@@ -234,7 +234,7 @@ void main() {
     final detector = PoseDetector();
     await detector.initializeFromBuffers(
       yoloBytes: File(
-        '$root/assets/models/yolov8n_float32.tflite',
+        '$root/assets/models/yolox_tiny_person_512_float32.tflite',
       ).readAsBytesSync(),
       landmarkBytes: File(
         '$root/assets/models/pose_landmark_heavy.tflite',

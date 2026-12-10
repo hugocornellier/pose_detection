@@ -90,39 +90,11 @@ class PoseLandmarkModelRunner {
   PoseLandmarkModelRunner({int poolSize = 1})
     : _pool = InterpreterPool(poolSize: poolSize);
 
-  /// Initializes the BlazePose landmark model with the specified variant.
-  ///
-  /// Creates a pool of interpreter instances based on the configured [poolSize].
-  /// Each interpreter is loaded independently, allowing for parallel inference execution.
-  /// All interpreters in the pool will use the same performance configuration.
-  ///
-  /// Parameters:
-  /// - [model]: Which BlazePose variant to use (lite, full, or heavy)
-  /// - [performanceConfig]: Optional performance configuration for TFLite delegates.
-  ///   Defaults to no delegates (backward compatible). Use [PerformanceConfig.xnnpack()]
-  ///   for CPU optimization.
-  ///
-  /// If already initialized, this will dispose all previous instances first.
+  /// Initializes from the model bytes (loaded by [PoseModels] on the calling
+  /// isolate and sent to the background isolate). If already initialized,
+  /// this disposes all previous instances first.
   ///
   /// **Memory usage:** Approximately 10MB per interpreter instance.
-  /// For example, a pool size of 5 will consume ~50MB for the model pool.
-  ///
-  /// Throws an exception if the model fails to load or TFLite library is unavailable.
-  Future<void> initialize(
-    PoseLandmarkModel model, {
-    PerformanceConfig? performanceConfig,
-  }) async {
-    if (_isInitialized) await dispose();
-    final String path = poseLandmarkModelPath(model);
-    await _initWith(
-      (options) => Interpreter.fromAsset(path, options: options),
-      performanceConfig: performanceConfig,
-      useIsolateInterpreter: true,
-    );
-  }
-
-  /// Initializes from pre-loaded model bytes (used inside a background isolate
-  /// where Flutter asset loading is not available).
   ///
   /// When [useCompiledModel] is true, the runner builds a pool of LiteRT Next
   /// [CompiledModel] instances ([poolSize] of them) instead of an
@@ -276,7 +248,7 @@ class PoseLandmarkModelRunner {
   Future<PoseLandmarks> run(cv.Mat mat) async {
     if (!_isInitialized) {
       throw StateError(
-        'PoseLandmarkModelRunner not initialized. Call initialize() first.',
+        'PoseLandmarkModelRunner not initialized. Call initializeFromBuffer() first.',
       );
     }
 
