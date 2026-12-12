@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'core/model_errors.dart';
+import 'core/model_http.dart';
 import 'core/model_manifest.dart';
 import 'core/model_provider.dart';
 import 'pose_detection_model_manifest.dart';
@@ -54,13 +55,16 @@ class PoseModels extends ModelProvider {
   /// the network. [cacheDirectory] replaces the default cache folder (native
   /// platforms; the web uses Cache Storage). Each host gets
   /// [attemptsPerHost] attempts; [timeout] is the longest silence allowed.
+  /// [fetcher] performs every HTTP GET, to use the app's own HTTP stack
+  /// (default: [ModelFetcher.platform]: `dart:io` natively, the browser's
+  /// `fetch` on the web).
   PoseModels.download({
     super.hosts,
     super.allowedModels,
     super.cacheDirectory,
     super.attemptsPerHost,
     super.timeout,
-    super.httpClient,
+    super.fetcher,
   }) : super.download(poseDetectionModelManifest);
 
   /// Uses the bundled copy of a file when the app has one (see
@@ -74,7 +78,7 @@ class PoseModels extends ModelProvider {
     super.cacheDirectory,
     super.attemptsPerHost,
     super.timeout,
-    super.httpClient,
+    super.fetcher,
   }) : super.bundledThenDownload(poseDetectionModelManifest);
 
   /// Gets every file from [load] (the app's own storage, server or
