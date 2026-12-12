@@ -82,7 +82,7 @@ class WebDetectTimings {
 /// await detector.dispose();
 /// ```
 class PoseDetector with WebGpuFallback {
-  static const String _packageVersion = '4.0.0';
+  static const String _packageVersion = '4.0.1';
   static const String _pipelineVersion = 'pipeline_v2';
 
   /// Version key for the default pose detection pipeline.
