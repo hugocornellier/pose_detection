@@ -7,7 +7,7 @@ void main() {
   group('PoseDetector model version', () {
     test('default modelVersion is non-empty and package-scoped', () {
       expect(PoseDetector.modelVersion, isNotEmpty);
-      expect(PoseDetector.modelVersion, contains('pose_detection:4.0.0'));
+      expect(PoseDetector.modelVersion, contains('pose_detection:4.0.1'));
       expect(PoseDetector.modelVersion, PoseDetector.modelVersionFor());
     });
 

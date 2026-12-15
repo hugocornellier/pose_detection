@@ -18,7 +18,7 @@ dependencies:
     path: ../
   # Direct dependency so the example can import OneEuroFilter (and CompiledModel
   # benchmarks can import flutter_litert).
-  flutter_litert: ^4.1.1
+  flutter_litert: ^4.4.0
   flutter_colorpicker: ^1.1.0
   path_provider: ^2.1.5
   camera: ^0.12.0
@@ -41,8 +41,6 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  crypto: ^3.0.6
-  http: ^1.3.0
 
 hooks:
   user_defines:
