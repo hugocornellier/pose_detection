@@ -2,12 +2,10 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'package:flutter_litert/model_loading.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pose_detection/src/model_loading/pose_detection_model_loading.dart';
 import 'package:pose_detection/src/model_loading/pose_detection_model_manifest.dart';
-import 'package:pose_detection/src/model_loading/core/model_provider.dart';
-import 'package:pose_detection/src/model_loading/core/model_sha256.dart';
-import 'package:pose_detection/src/model_loading/core/model_usage_scanner.dart';
 
 import 'model_loading/test_cache_directory_web.dart'
     if (dart.library.io) 'model_loading/test_cache_directory_io.dart';
@@ -52,6 +50,14 @@ void main() {
       expect(manifest.bundledDirectory, 'assets/pose_detection/models');
     },
   );
+
+  test('generated for a compatible model loading core', () {
+    expect(
+      isModelLoadingCoreCompatible(major: 3, minor: 3),
+      isTrue,
+      reason: 'this flutter_litert has core $modelLoadingCoreVersion',
+    );
+  });
 
   test('files and defaultHosts', () {
     expect(PoseModels.files, same(manifest.files));

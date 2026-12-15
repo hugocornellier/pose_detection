@@ -494,11 +494,16 @@ try {
 }
 ```
 
-`PoseModelException` extends `ModelException`, which this package also exports. Each
-detection package has its own copy of `ModelException`, `ModelErrorReason`,
-`ModelFile` and the other shared names, so an app that imports two detection
-packages and uses one of these names imports one of the packages with a
-prefix (`import 'package:animal_detection/animal_detection.dart' as animal;`).
+`PoseModelException` extends `ModelException`, which this package also exports.
+`ModelException`, `ModelErrorReason`, `ModelFile` and the other shared names
+come from the model loading core in flutter_litert (see
+[Model loading types for packages](https://pub.dev/packages/flutter_litert#model-loading-types-for-packages)),
+so they are the same types in every detection package built on flutter_litert
+4.5.0 or later, and an app that imports two of them needs no prefix. A
+detection package that still carries its own copy of the core (an earlier
+release) has its own types, and an app that uses these names with it imports
+one of the packages with a prefix
+(`import 'package:animal_detection/animal_detection.dart' as animal;`).
 
 | `reason` | When | What to do |
 |----------|------|------------|
