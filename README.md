@@ -494,11 +494,16 @@ try {
 }
 ```
 
-`PoseModelException` extends `ModelException`, which this package also exports. Each
-detection package has its own copy of `ModelException`, `ModelErrorReason`,
-`ModelFile` and the other shared names, so an app that imports two detection
-packages and uses one of these names imports one of the packages with a
-prefix (`import 'package:animal_detection/animal_detection.dart' as animal;`).
+`PoseModelException` extends `ModelException`, which this package also exports.
+`ModelException`, `ModelErrorReason`, `ModelFile` and the other shared names
+come from the model loading core in flutter_litert (see
+[Model loading types for packages](https://pub.dev/packages/flutter_litert#model-loading-types-for-packages)),
+so they are the same types in every detection package built on flutter_litert
+4.5.0 or later, and an app that imports two of them needs no prefix. A
+detection package that still carries its own copy of the core (an earlier
+release) has its own types, and an app that uses these names with it imports
+one of the packages with a prefix
+(`import 'package:animal_detection/animal_detection.dart' as animal;`).
 
 | `reason` | When | What to do |
 |----------|------|------------|
@@ -872,10 +877,10 @@ For real-time pose detection from a camera feed, use `detectFromCameraImage`. Al
 > ```yaml
 > dependencies:
 >   camera: ^0.12.0
->   camera_desktop: ^2.0.0   # required for Windows, macOS, and Linux streaming
+>   camera_desktop: ^3.0.0   # required for Windows, macOS, and Linux streaming
 > ```
 >
-> The frame's byte order (BGRA or RGBA) is read from `CameraImage.format.raw`, so camera_desktop 1.x and 2.x both work without an `isBgra` argument.
+> The frame's byte order (BGRA or RGBA) is read from `CameraImage.format.raw`, so camera_desktop 1.x, 2.x and 3.x all work without an `isBgra` argument.
 
 ```dart
 import 'package:camera/camera.dart';

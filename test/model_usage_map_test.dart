@@ -4,8 +4,8 @@
 // modelFilesFor for every mode except PoseMode.boxes, where --auto fetches
 // one landmark file the app does not load (conservative, never missing).
 
+import 'package:flutter_litert/model_loading_manifest.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pose_detection/src/model_loading/core/model_usage_scanner.dart';
 import 'package:pose_detection/src/model_loading/pose_detection_model_manifest.dart';
 import 'package:pose_detection/src/pose_model_files.dart';
 import 'package:pose_detection/src/types.dart';

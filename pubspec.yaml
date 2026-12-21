@@ -1,6 +1,6 @@
 name: pose_detection
 description: Pose, person and landmark detection using on-device LiteRT (formerly TensorFlow Lite) models.
-version: 4.0.1
+version: 4.0.2
 
 repository: https://github.com/hugocornellier/pose_detection
 homepage: https://github.com/hugocornellier/pose_detection
@@ -21,7 +21,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_litert: ^4.4.0
+  flutter_litert: ^4.5.0
   opencv_dart: ^2.2.2
   # Direct constraint so resolution can never fall back to a dartcv4 whose iOS
   # CMake hook hardcodes a 12.0 deployment target (rejected by Xcode 27).

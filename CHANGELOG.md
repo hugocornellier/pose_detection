@@ -1,3 +1,23 @@
+## 4.0.2
+
+* Uses the model loading core in flutter_litert 4.5.0; the package's own copy
+  is removed. No breaking change.
+* Large model files download better: on native platforms a download streams
+  to a file on disk instead of memory, and a cut download resumes where it
+  stopped, also after the app is closed and opened again.
+* New, optional: `headerTimeout:` and `onCacheWriteFailed:` on
+  `PoseModels.download()` and `PoseModels.bundledThenDownload()`, and
+  `loadFile` and `importFile` (see "Model loading types for packages" in
+  flutter_litert's README).
+* `ModelException`, `ModelErrorReason`, `ModelFile` and the other shared
+  model loading names now come from flutter_litert, so an app that imports
+  two detection packages built on flutter_litert 4.5.0 no longer needs a
+  prefix for them.
+* Depends on `flutter_litert` ^4.5.0.
+* Example: camera_desktop 3.0.0. Windows camera overlays are no longer
+  mirrored a second time, since 3.0.0 mirrors Windows frames like macOS and
+  Linux. The live camera keeps asking for BGRA frames on desktop.
+
 ## 4.0.1
 
 * No more `crypto`, `http` or `path_provider` dependency. The SHA-256 check
