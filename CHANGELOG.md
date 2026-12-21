@@ -14,6 +14,9 @@
   two detection packages built on flutter_litert 4.5.0 no longer needs a
   prefix for them.
 * Depends on `flutter_litert` ^4.5.0.
+* Example: camera_desktop 3.0.0. Windows camera overlays are no longer
+  mirrored a second time, since 3.0.0 mirrors Windows frames like macOS and
+  Linux. The live camera keeps asking for BGRA frames on desktop.
 
 ## 4.0.1
 
