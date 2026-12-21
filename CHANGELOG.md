@@ -1,7 +1,7 @@
 ## 4.0.2
 
 * Uses the model loading core in flutter_litert 4.5.0; the package's own copy
-  is removed. No API change.
+  is removed. No breaking change.
 * Large model files download better: on native platforms a download streams
   to a file on disk instead of memory, and a cut download resumes where it
   stopped, also after the app is closed and opened again.
