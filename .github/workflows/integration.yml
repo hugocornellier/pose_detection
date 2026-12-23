@@ -30,6 +30,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # `flutter test` first builds OpenCV (dartcv4), which downloads its source
+      # from GitHub with no retry of its own (HTTP 429 failed hand_detection's
+      # unit tests). Build it here with 3 tries; the test step reuses it and
+      # still runs every test once.
+      - name: Build OpenCV for the unit tests
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            flutter test test/pose_detection_models_test.dart && break
+            if [ "$try" -eq 3 ]; then echo "::error::building OpenCV failed 3 times"; exit 1; fi
+            echo "::warning::OpenCV build attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
+
       - name: Run unit tests with coverage
         run: flutter test --coverage
 
@@ -58,6 +72,19 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # `flutter test` first builds OpenCV (dartcv4), which downloads its source
+      # from GitHub with no retry of its own. Build it here
+      # with 3 tries; the test step reuses it and still runs every test once.
+      - name: Build OpenCV for the Chrome tests
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            flutter test --platform chrome test/pose_detection_models_test.dart && break
+            if [ "$try" -eq 3 ]; then echo "::error::building OpenCV failed 3 times"; exit 1; fi
+            echo "::warning::OpenCV build attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
+
       # The model-loading unit tests compiled by dart2js, against the web
       # model cache (Cache Storage).
       - name: Run model loading unit tests in headless Chrome
@@ -78,7 +105,14 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: |
-          dart run pose_detection:download_models --models yolox_tiny_person_512_float32.tflite
+          # `dart run` first builds OpenCV (dartcv4), which downloads its source
+          # from GitHub with no retry of its own, so try 3 times.
+          for try in 1 2 3; do
+            dart run pose_detection:download_models --models yolox_tiny_person_512_float32.tflite && break
+            if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
+            echo "::warning::download_models attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
           test "$(ls assets/pose_detection/models/*.tflite)" = "assets/pose_detection/models/yolox_tiny_person_512_float32.tflite"
 
       # The example app is FFI-only, so this harness drives every
@@ -151,8 +185,29 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: |
-          dart run pose_detection:download_models
+          # `dart run` first builds OpenCV (dartcv4), which downloads its source
+          # from GitHub with no retry of its own, so try 3 times.
+          for try in 1 2 3; do
+            dart run pose_detection:download_models && break
+            if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
+            echo "::warning::download_models attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
           test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
+      # The app build downloads the OpenCV source from GitHub with no retry of
+      # its own. Do it here with 3 tries; the tests below reuse it, and a
+      # failed test is never run again.
+      - name: Build OpenCV for the app tests
+        working-directory: example
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            flutter build macos --debug && break
+            if [ "$try" -eq 3 ]; then echo "::error::flutter build macos --debug failed 3 times"; exit 1; fi
+            echo "::warning::flutter build macos --debug attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
 
       # Due to a Flutter macOS test runner bug, tests must be run one file
       # at a time with a process kill between runs. Running them together
@@ -242,7 +297,14 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: |
-          dart run pose_detection:download_models
+          # `dart run` first builds OpenCV (dartcv4), which downloads its source
+          # from GitHub with no retry of its own, so try 3 times.
+          for try in 1 2 3; do
+            dart run pose_detection:download_models && break
+            if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
+            echo "::warning::download_models attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
           test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Boot iOS simulator
@@ -356,6 +418,10 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('example/android/**/*.gradle*', 'android/**/*.gradle*') }}
           restore-keys: gradle-${{ runner.os }}-
+      # Maven Central answered 429 Too Many Requests to the Gradle build:
+      # resolve it from Google's copy, with longer retries (flutter_litert's
+      # gradle-plugin-repositories action).
+      - uses: ./.github/actions/gradle-repositories
 
       - name: Install example dependencies
         run: flutter pub get
@@ -377,7 +443,14 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: |
-          dart run pose_detection:download_models
+          # `dart run` first builds OpenCV (dartcv4), which downloads its source
+          # from GitHub with no retry of its own, so try 3 times.
+          for try in 1 2 3; do
+            dart run pose_detection:download_models && break
+            if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
+            echo "::warning::download_models attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
           test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Enable KVM
@@ -549,7 +622,14 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: |
-          dart run pose_detection:download_models
+          # `dart run` first builds OpenCV (dartcv4), which downloads its source
+          # from GitHub with no retry of its own, so try 3 times.
+          for try in 1 2 3; do
+            dart run pose_detection:download_models && break
+            if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
+            echo "::warning::download_models attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
           test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
 
       - name: Start Xvfb
@@ -558,6 +638,20 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
           echo "GDK_BACKEND=x11" >> "$GITHUB_ENV"
+
+      # The app build downloads the OpenCV source from GitHub with no retry of
+      # its own. Do it here with 3 tries; the tests below reuse it, and a
+      # failed test is never run again.
+      - name: Build OpenCV for the app tests
+        working-directory: example
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            flutter build linux --debug && break
+            if [ "$try" -eq 3 ]; then echo "::error::flutter build linux --debug failed 3 times"; exit 1; fi
+            echo "::warning::flutter build linux --debug attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
 
       # Flutter desktop integration tests may exit non-zero even when all
       # tests pass (app process teardown issue). Pipe output through tee and
@@ -651,8 +745,29 @@ jobs:
         shell: bash
         timeout-minutes: 30
         run: |
-          dart run pose_detection:download_models
+          # `dart run` first builds OpenCV (dartcv4), which downloads its source
+          # from GitHub with no retry of its own, so try 3 times.
+          for try in 1 2 3; do
+            dart run pose_detection:download_models && break
+            if [ "$try" -eq 3 ]; then echo "::error::download_models failed 3 times"; exit 1; fi
+            echo "::warning::download_models attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
           test "$(ls assets/pose_detection/models/*.tflite | wc -l)" -eq 4
+
+      # The app build downloads the OpenCV source from GitHub with no retry of
+      # its own. Do it here with 3 tries; the tests below reuse it, and a
+      # failed test is never run again.
+      - name: Build OpenCV for the app tests
+        working-directory: example
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            flutter build windows --debug && break
+            if [ "$try" -eq 3 ]; then echo "::error::flutter build windows --debug failed 3 times"; exit 1; fi
+            echo "::warning::flutter build windows --debug attempt $try failed; retrying in 30 s"
+            sleep 30
+          done
 
       # Windows has the same "Error waiting for a debug connection" bug as
       # macOS when running multiple test files together. Run sequentially.
