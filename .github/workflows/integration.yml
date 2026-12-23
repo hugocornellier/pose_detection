@@ -743,7 +743,7 @@ jobs:
       - name: Download models
         working-directory: example
         shell: bash
-        timeout-minutes: 30
+        timeout-minutes: 60
         run: |
           # `dart run` first builds OpenCV (dartcv4), which downloads its source
           # from GitHub with no retry of its own, so try 3 times.
