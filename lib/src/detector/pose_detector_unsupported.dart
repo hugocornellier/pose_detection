@@ -13,7 +13,7 @@ import '../pose_model_files.dart';
 import '../types.dart';
 
 class PoseDetector {
-  static const String _packageVersion = '4.0.2';
+  static const String _packageVersion = '4.0.3';
   static const String _pipelineVersion = 'pipeline_v2';
 
   /// Version key for the default pose detection pipeline.
