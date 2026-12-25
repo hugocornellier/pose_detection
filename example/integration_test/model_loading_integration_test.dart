@@ -28,10 +28,10 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pose_detection/pose_detection.dart';
 
-/// The person detector every detection loads. GitHub only.
+/// The person detector every detection loads.
 const String testFile = 'yolox_tiny_person_512_float32.tflite';
 
-/// The landmark model the standard detection loads, also on Hugging Face.
+/// The landmark model the standard detection loads.
 const String otherFile = 'pose_landmark_lite.tflite';
 
 /// A file the standard detection does not load.
@@ -544,12 +544,14 @@ void main() {
     }, timeout: _networkTimeout);
 
     test('a file no configured host carries fails with notFound', () async {
-      // The YOLOX-tiny file is on GitHub only.
-      final models = PoseModels.download(hosts: [huggingFaceHost]);
+      final models = PoseModels.download(
+        attemptsPerHost: _attempts,
+        hosts: ['$huggingFaceHost/no-such-folder'],
+      );
       final error = await _failure(models.load(testFile));
       expect(error.reason, ModelErrorReason.notFound);
       expect(error.file, testFile);
-    });
+    }, timeout: _networkTimeout);
   });
 
   // The real hosts do this now and then. Fake hosts do it in every run, so

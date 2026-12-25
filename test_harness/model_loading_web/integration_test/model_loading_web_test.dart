@@ -30,13 +30,13 @@ import 'package:web/web.dart' as web;
 
 import 'web_test_reporting.dart';
 
-/// The one file the harness bundles (GitHub only).
+/// The one file the harness bundles.
 const String bundledFile = 'yolox_tiny_person_512_float32.tflite';
 
-/// A file it downloads (on GitHub and Hugging Face).
+/// A file it downloads.
 const String downloadFile = 'pose_landmark_lite.tflite';
 
-/// A second file it downloads (on GitHub and Hugging Face). Mode D excludes it.
+/// A second file it downloads. Mode D excludes it.
 const String excludedFile = 'pose_landmark_full.tflite';
 
 /// A host nothing listens on (connection refused at once).
@@ -358,11 +358,13 @@ void main() {
     }, timeout: _networkTimeout);
 
     test('a file no configured host carries fails with notFound', () async {
-      // The YOLOX-tiny file is on GitHub only.
-      final models = PoseModels.download(hosts: [huggingFaceHost]);
+      final models = PoseModels.download(
+        attemptsPerHost: _attempts,
+        hosts: ['$huggingFaceHost/no-such-folder'],
+      );
       final error = await _failure(models.load(bundledFile));
       expect(error.reason, ModelErrorReason.notFound);
-    });
+    }, timeout: _networkTimeout);
 
     test('an unreachable host alone fails with offline and the fix', () async {
       final models = PoseModels.download(
