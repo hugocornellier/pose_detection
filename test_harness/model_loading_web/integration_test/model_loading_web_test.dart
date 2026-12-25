@@ -36,7 +36,7 @@ const String bundledFile = 'yolox_tiny_person_512_float32.tflite';
 /// A file it downloads (on GitHub and Hugging Face).
 const String downloadFile = 'pose_landmark_lite.tflite';
 
-/// A file it never allows.
+/// A second file it downloads (on GitHub and Hugging Face). Mode D excludes it.
 const String excludedFile = 'pose_landmark_full.tflite';
 
 /// A host nothing listens on (connection refused at once).
@@ -172,7 +172,7 @@ void main() {
         hosts: _downloadHosts,
         fetcher: fetcher,
       );
-      final names = [bundledFile, downloadFile];
+      final names = [excludedFile, downloadFile];
       expect(await models.missing(names), names);
 
       final events = <ModelDownloadProgress>[];
@@ -188,7 +188,7 @@ void main() {
         expect(partial.length, greaterThan(1), reason: '$name progress');
       }
       // The web cache is Cache Storage, not a folder.
-      expect(await models.debugCacheDirectory(bundledFile), isNull);
+      expect(await models.debugCacheDirectory(excludedFile), isNull);
       expect(
         _timesBack(events),
         lessThanOrEqualTo(fetcher.requests - names.length),
@@ -203,11 +203,11 @@ void main() {
 
       // Served from the browser cache: a fetcher that throws is never used.
       final offline = PoseModels.download(fetcher: _ThrowingFetcher());
-      expectVerified(bundledFile, await offline.load(bundledFile));
+      expectVerified(excludedFile, await offline.load(excludedFile));
       expectVerified(downloadFile, await offline.load(downloadFile));
 
-      await models.remove(bundledFile);
-      expect(await models.isAvailable(bundledFile), isFalse);
+      await models.remove(excludedFile);
+      expect(await models.isAvailable(excludedFile), isFalse);
       expect(await models.isAvailable(downloadFile), isTrue);
       // clearCache removes only the package's model entries: another entry
       // in the same Cache Storage cache stays.
@@ -231,12 +231,12 @@ void main() {
         fetcher: fetcher,
       );
       final results = await Future.wait([
-        models.load(bundledFile),
-        models.load(bundledFile),
+        models.load(downloadFile),
+        models.load(downloadFile),
       ]).timeout(_noHang);
-      expect(fetcher.downloads, [bundledFile]);
+      expect(fetcher.downloads, [downloadFile]);
       for (final bytes in results) {
-        expectVerified(bundledFile, bytes);
+        expectVerified(downloadFile, bytes);
       }
     }, timeout: _networkTimeout);
   });
