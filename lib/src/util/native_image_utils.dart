@@ -190,6 +190,7 @@ class NativeImageUtils {
   /// Throws a [StateError] when [src] is empty, or so thin that its short side
   /// would become 0 pixels.
   static (cv.Mat, double, int, int) letterbox(cv.Mat src, int tw, int th) {
+    _checkScaledSize(src.cols, src.rows, src.cols, src.rows);
     final p = computeLetterboxParams(
       srcWidth: src.cols,
       srcHeight: src.rows,
