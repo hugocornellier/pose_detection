@@ -8,6 +8,32 @@ import 'package:flutter_litert/flutter_litert.dart';
 /// Provides SIMD-accelerated image operations (10-50x faster than pure Dart)
 /// for preprocessing images before TensorFlow Lite inference.
 class NativeImageUtils {
+  /// Decodes encoded image [bytes] to a BGR [cv.Mat]. An empty Mat means that
+  /// they are not an image OpenCV can read.
+  ///
+  /// Empty [bytes] never reach OpenCV, which throws a C++ exception for them.
+  /// With the Linux engine of Flutter 3.50 any C++ exception ends the whole app,
+  /// see https://github.com/flutter/flutter/issues/196402.
+  static cv.Mat decodeImageBytes(Uint8List bytes) =>
+      bytes.isEmpty ? cv.Mat.empty() : cv.imdecode(bytes, cv.IMREAD_COLOR);
+
+  /// Throws a [StateError] when an image of [width] x [height] pixels cannot be
+  /// scaled to [newWidth] x [newHeight]: it is empty, or so thin that its short
+  /// side would become 0 pixels. `cv.resize` refuses both with a C++ exception
+  /// (see [decodeImageBytes]).
+  static void _checkScaledSize(
+    int width,
+    int height,
+    int newWidth,
+    int newHeight,
+  ) {
+    if (width < 1 || height < 1 || newWidth < 1 || newHeight < 1) {
+      throw StateError(
+        'The image is empty or too thin: $width x $height pixels.',
+      );
+    }
+  }
+
   /// Rebuilds a tightly packed [cv.Mat] from raw [bytes] with a single copy.
   ///
   /// `cv.Mat.fromList` walks a lazy `cast<int>` view byte-by-byte, which is
@@ -58,21 +84,30 @@ class NativeImageUtils {
   ///
   /// The layout and safe operation order come from `flutter_litert`; this
   /// method only maps that backend-neutral plan onto OpenCV primitives.
+  ///
+  /// Throws a [StateError] when the frame has no pixels, or is so thin that
+  /// scaling it to [maxDim] would make its short side 0 pixels.
   static cv.Mat cameraFrameToBgrMat(CameraFrame frame, {int? maxDim}) {
     final CameraFrameDecodePlan plan = frame.decodePlan();
+    final (width, height) = (plan.visibleWidth, plan.visibleHeight);
+    _checkScaledSize(width, height, width, height);
     final cv.Mat source = matFromPackedLayout(
       plan.sourceLayout,
       frame.bytes,
       plan.sourceLayout.channels == 4 ? cv.MatType.CV_8UC4 : cv.MatType.CV_8UC1,
     );
 
+    cv.Mat shrink(cv.Mat m, int maxDim) {
+      final double scale = maxDim / (m.cols > m.rows ? m.cols : m.rows);
+      final int width = (m.cols * scale).toInt();
+      final int height = (m.rows * scale).toInt();
+      _checkScaledSize(m.cols, m.rows, width, height);
+      return cv.resize(m, (width, height), interpolation: cv.INTER_LINEAR);
+    }
+
     cv.Mat maybeResize(cv.Mat m) {
       if (maxDim == null || (m.cols <= maxDim && m.rows <= maxDim)) return m;
-      final double scale = maxDim / (m.cols > m.rows ? m.cols : m.rows);
-      final cv.Mat resized = cv.resize(m, (
-        (m.cols * scale).toInt(),
-        (m.rows * scale).toInt(),
-      ), interpolation: cv.INTER_LINEAR);
+      final cv.Mat resized = shrink(m, maxDim);
       m.dispose();
       return resized;
     }
@@ -112,13 +147,7 @@ class NativeImageUtils {
 
         if (maxDim != null &&
             (current.cols > maxDim || current.rows > maxDim)) {
-          final double scale =
-              maxDim /
-              (current.cols > current.rows ? current.cols : current.rows);
-          final cv.Mat resized = cv.resize(current, (
-            (current.cols * scale).toInt(),
-            (current.rows * scale).toInt(),
-          ), interpolation: cv.INTER_LINEAR);
+          final cv.Mat resized = shrink(current, maxDim);
           if (!identical(current, source)) current.dispose();
           current = resized;
         }
@@ -157,6 +186,9 @@ class NativeImageUtils {
   ///
   /// Returns a tuple of (letterboxed Mat, scale ratio, padLeft, padTop).
   /// Caller must dispose the returned Mat.
+  ///
+  /// Throws a [StateError] when [src] is empty, or so thin that its short side
+  /// would become 0 pixels.
   static (cv.Mat, double, int, int) letterbox(cv.Mat src, int tw, int th) {
     final p = computeLetterboxParams(
       srcWidth: src.cols,
@@ -164,6 +196,8 @@ class NativeImageUtils {
       targetWidth: tw,
       targetHeight: th,
     );
+
+    _checkScaledSize(src.cols, src.rows, p.newWidth, p.newHeight);
 
     final cv.Mat resized = cv.resize(src, (
       p.newWidth,

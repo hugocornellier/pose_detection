@@ -568,7 +568,7 @@ class PoseDetector {
           final Uint8List imageBytes = bb.asUint8List();
           cv.Mat? decoded;
           try {
-            decoded = cv.imdecode(imageBytes, cv.IMREAD_COLOR);
+            decoded = NativeImageUtils.decodeImageBytes(imageBytes);
             if (decoded.isEmpty) {
               throw const FormatException('Image bytes could not be decoded.');
             }
