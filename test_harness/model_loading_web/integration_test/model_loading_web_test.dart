@@ -25,9 +25,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_litert/model_loading.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:pose_detection/pose_detection.dart';
 import 'package:web/web.dart' as web;
+
+import 'web_test_reporting.dart';
 
 /// The one file the harness bundles (GitHub only).
 const String bundledFile = 'yolox_tiny_person_512_float32.tflite';
@@ -103,7 +104,7 @@ Future<List<Pose>> runDetection(
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  reportTestsToDriver();
 
   Future<void> clearDownloads() => PoseModels.download().clearCache();
 
