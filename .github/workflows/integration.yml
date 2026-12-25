@@ -228,6 +228,7 @@ jobs:
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
             model_loading_integration_test.dart
+            bad_image_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -347,7 +348,7 @@ jobs:
           launch_gate="$GITHUB_WORKSPACE/.github/scripts/ios_simulator_launch"
           export IOS_LAUNCH_GATE_LOG="$RUNNER_TEMP/ios-launch-gate.log"
           first=1
-          for f in pose_detector_integration_test.dart model_loading_integration_test.dart; do
+          for f in pose_detector_integration_test.dart model_loading_integration_test.dart bad_image_test.dart; do
           ok=0
           for attempt in $(seq 1 "$max"); do
             limit="$attempt_timeout"
@@ -504,6 +505,7 @@ jobs:
             python3 ../.github/scripts/integration_test.py integration_test/pose_detector_integration_test.dart -d emulator-5554
             python3 ../.github/scripts/integration_test.py integration_test/pose_detector_benchmark_test.dart -d emulator-5554
             python3 ../.github/scripts/integration_test.py integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/bad_image_test.dart -d emulator-5554
 
       # A corrupt NDK download ("Archive is not a ZIP archive") leaves a broken
       # NDK folder that fails every later Gradle build, so a plain retry fails
@@ -532,6 +534,7 @@ jobs:
             python3 ../.github/scripts/integration_test.py integration_test/pose_detector_integration_test.dart -d emulator-5554
             python3 ../.github/scripts/integration_test.py integration_test/pose_detector_benchmark_test.dart -d emulator-5554
             python3 ../.github/scripts/integration_test.py integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/bad_image_test.dart -d emulator-5554
 
       - name: Purge Android NDK before retry (attempt 3)
         continue-on-error: true
@@ -554,6 +557,7 @@ jobs:
             python3 ../.github/scripts/integration_test.py integration_test/pose_detector_integration_test.dart -d emulator-5554
             python3 ../.github/scripts/integration_test.py integration_test/pose_detector_benchmark_test.dart -d emulator-5554
             python3 ../.github/scripts/integration_test.py integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/bad_image_test.dart -d emulator-5554
 
   integration-linux:
     name: Integration Linux (${{ matrix.flutter-channel }})
@@ -652,6 +656,7 @@ jobs:
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
             model_loading_integration_test.dart
+            bad_image_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -763,6 +768,7 @@ jobs:
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
             model_loading_integration_test.dart
+            bad_image_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
