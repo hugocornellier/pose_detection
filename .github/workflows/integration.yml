@@ -228,6 +228,7 @@ jobs:
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
             model_loading_integration_test.dart
+            bad_image_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -236,7 +237,7 @@ jobs:
             echo "========================================="
             pkill -9 -f "pose_detection_example" 2>/dev/null || true
             sleep 2
-            if ! flutter test "integration_test/$f" -d macos; then
+            if ! python3 ../.github/scripts/integration_test.py "integration_test/$f" -d macos; then
               FAILED+=("$f")
               echo "::error::FAILED: $f"
             fi
@@ -339,7 +340,6 @@ jobs:
           cold_build_timeout=1800
           attempt_timeout=900
           max=3
-          poll=5
           # flutter_tools finds the app's VM service only through a simulator
           # log stream that it starts together with `simctl launch`, and waits
           # for it with no timeout. An app that prints the URL before the
@@ -347,40 +347,25 @@ jobs:
           # stand-in holds the launch until the stream is connected.
           launch_gate="$GITHUB_WORKSPACE/.github/scripts/ios_simulator_launch"
           export IOS_LAUNCH_GATE_LOG="$RUNNER_TEMP/ios-launch-gate.log"
-          infra='(unable to start the app|could not build the application|failed to (install|launch|foreground)|error waiting for a debug connection|lost connection to device|no devices found|no supported devices|(^|[^0-9])0 tests? passed)'
           first=1
-          for f in pose_detector_integration_test.dart model_loading_integration_test.dart; do
+          for f in pose_detector_integration_test.dart model_loading_integration_test.dart bad_image_test.dart; do
           ok=0
           for attempt in $(seq 1 "$max"); do
             limit="$attempt_timeout"
             [ "$first" -eq 1 ] && limit="$cold_build_timeout"
             first=0
-            log="$RUNNER_TEMP/ios-$f-attempt-$attempt.log"
-            rm -f "$log" "$IOS_LAUNCH_GATE_LOG"
+            rm -f "$IOS_LAUNCH_GATE_LOG"
             echo "::group::iOS integration tests: $f (attempt $attempt/$max, limit ${limit}s)"
-            PATH="$launch_gate:$PATH" flutter test "integration_test/$f" \
-              -d "$SIMULATOR_UDID" --timeout 600s > "$log" 2>&1 &
-            pid=$!
-            verdict=""
-            elapsed=0
-            while [ "$elapsed" -lt "$limit" ]; do
-              if grep -qaiE "$infra" "$log"; then verdict="infra"; break; fi
-              if grep -qaiE "([1-9][0-9]* tests? failed|some tests failed|passed, [1-9][0-9]* failed)" "$log"; then verdict="testfail"; break; fi
-              if grep -qaE "([1-9][0-9]* tests? passed|All tests passed)" "$log"; then verdict="pass"; break; fi
-              kill -0 "$pid" 2>/dev/null || { verdict="exited"; break; }
-              sleep "$poll"; elapsed=$((elapsed+poll))
-            done
-            [ -z "$verdict" ] && verdict="timeout after ${limit}s"
-            kill -TERM "$pid" 2>/dev/null; sleep 30; kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-            cat "$log"
+            PATH="$launch_gate:$PATH" python3 ../.github/scripts/integration_test.py --limit="$limit" \
+              "integration_test/$f" \
+              -d "$SIMULATOR_UDID" --timeout 600s
+            rc=$?
             cat "$IOS_LAUNCH_GATE_LOG" 2>/dev/null
             echo "::endgroup::"
-            # Authoritative: flutter prints its success summary only when the whole
-            # suite passed, so a clean pass in the log wins over any timeout/exit verdict.
-            if grep -qaE "([1-9][0-9]* tests? passed|All tests passed)" "$log" && ! grep -qaiE "$infra|[1-9][0-9]* tests? failed|some tests failed|passed, [1-9][0-9]* failed" "$log"; then verdict="pass"; fi
-            if [ "$verdict" = "pass" ]; then echo "iOS integration tests ($f) passed on attempt $attempt"; ok=1; break; fi
-            if [ "$verdict" = "testfail" ]; then echo "::error::iOS real test failure in $f on attempt $attempt"; exit 1; fi
-            echo "::warning::iOS attempt $attempt of $f failed ($verdict); retrying with a fresh simulator"
+            if [ "$rc" -eq 0 ]; then echo "iOS integration tests ($f) passed on attempt $attempt"; ok=1; break; fi
+            if [ "$rc" -eq 1 ]; then echo "::error::iOS real test failure in $f on attempt $attempt"; exit 1; fi
+            # The app did not start, or died before its tests had finished.
+            echo "::warning::iOS attempt $attempt of $f did not finish; retrying with a fresh simulator"
             if [ "$attempt" -lt "$max" ]; then
               # The kill above reaches only flutter; a leftover xcodebuild
               # keeps the build database locked for the retry.
@@ -517,9 +502,10 @@ jobs:
           working-directory: example
           script: |
             set -e
-            flutter test integration_test/pose_detector_integration_test.dart -d emulator-5554
-            flutter test integration_test/pose_detector_benchmark_test.dart -d emulator-5554
-            flutter test integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/pose_detector_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/pose_detector_benchmark_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/bad_image_test.dart -d emulator-5554
 
       # A corrupt NDK download ("Archive is not a ZIP archive") leaves a broken
       # NDK folder that fails every later Gradle build, so a plain retry fails
@@ -545,9 +531,10 @@ jobs:
           working-directory: example
           script: |
             set -e
-            flutter test integration_test/pose_detector_integration_test.dart -d emulator-5554
-            flutter test integration_test/pose_detector_benchmark_test.dart -d emulator-5554
-            flutter test integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/pose_detector_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/pose_detector_benchmark_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/bad_image_test.dart -d emulator-5554
 
       - name: Purge Android NDK before retry (attempt 3)
         continue-on-error: true
@@ -567,9 +554,10 @@ jobs:
           working-directory: example
           script: |
             set -e
-            flutter test integration_test/pose_detector_integration_test.dart -d emulator-5554
-            flutter test integration_test/pose_detector_benchmark_test.dart -d emulator-5554
-            flutter test integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/pose_detector_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/pose_detector_benchmark_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/model_loading_integration_test.dart -d emulator-5554
+            python3 ../.github/scripts/integration_test.py integration_test/bad_image_test.dart -d emulator-5554
 
   integration-linux:
     name: Integration Linux (${{ matrix.flutter-channel }})
@@ -660,17 +648,15 @@ jobs:
             sleep 30
           done
 
-      # Flutter desktop integration tests may exit non-zero even when all
-      # tests pass (app process teardown issue). Pipe output through tee and
-      # check the actual test output instead of relying on the exit code.
       - name: Run integration tests (sequential, one file at a time)
         working-directory: example
         run: |
-          set -e
+          set -eo pipefail
           TEST_FILES=(
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
             model_loading_integration_test.dart
+            bad_image_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -679,12 +665,7 @@ jobs:
             echo "========================================="
             pkill -9 -f "pose_detection_example" 2>/dev/null || true
             sleep 2
-            flutter test "integration_test/$f" -d linux 2>&1 | tee "$RUNNER_TEMP/$f.log" || true
-            # Require a non-zero pass count and no explicit failure marker.
-            # "0 tests passed, 1 failed." satisfies a naive "[0-9]+ tests passed"
-            # match, which is how a hard build failure here once reported green.
-            if grep -qaiE "((^|[^0-9])0 tests? passed|[1-9][0-9]* tests? failed|some tests failed|passed, [1-9][0-9]* failed)" "$RUNNER_TEMP/$f.log" || \
-               ! grep -qaE "([1-9][0-9]* tests? passed|All tests passed)" "$RUNNER_TEMP/$f.log"; then
+            if ! python3 ../.github/scripts/integration_test.py "integration_test/$f" -d linux 2>&1 | tee "$RUNNER_TEMP/$f.log"; then
               FAILED+=("$f")
               echo "::error::FAILED: $f"
             fi
@@ -787,6 +768,7 @@ jobs:
             pose_detector_integration_test.dart
             pose_detector_benchmark_test.dart
             model_loading_integration_test.dart
+            bad_image_test.dart
           )
           FAILED=()
           for f in "${TEST_FILES[@]}"; do
@@ -795,7 +777,7 @@ jobs:
             echo "========================================="
             taskkill //F //IM "pose_detection_example.exe" 2>/dev/null || true
             sleep 2
-            if ! flutter test "integration_test/$f" -d windows; then
+            if ! python ../.github/scripts/integration_test.py "integration_test/$f" -d windows; then
               FAILED+=("$f")
               echo "::error::FAILED: $f"
             fi

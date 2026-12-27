@@ -25,13 +25,13 @@ const _poseDetectionHuggingface = ModelHost(
   id: 'huggingface',
   label: 'Hugging Face',
   base:
-      'https://huggingface.co/hugocornellier/pose_detection-models/resolve/00cc56371e88343aba445645ceab50577fd54d0b',
+      'https://huggingface.co/hugocornellier/pose_detection-models/resolve/f04057b6ebeaaeda20f7f29a459bbabe9b98ba40',
 );
 const _poseDetectionHuggingfaceWeb = ModelHost(
   id: 'huggingface',
   label: 'Hugging Face',
   base:
-      'https://huggingface.co/hugocornellier/pose_detection-models/resolve/00cc56371e88343aba445645ceab50577fd54d0b',
+      'https://huggingface.co/hugocornellier/pose_detection-models/resolve/f04057b6ebeaaeda20f7f29a459bbabe9b98ba40',
 );
 
 /// Every model file pose_detection can load, where it is hosted and which API
@@ -84,8 +84,8 @@ const ModelManifest poseDetectionModelManifest = ModelManifest(
           'YOLOX-tiny person detector: finds people before pose landmarks.',
       package: 'pose_detection',
       version: 'models-v3',
-      nativeHosts: [_poseDetectionGithub],
-      webHosts: [_poseDetectionGithubWeb],
+      nativeHosts: [_poseDetectionGithub, _poseDetectionHuggingface],
+      webHosts: [_poseDetectionGithubWeb, _poseDetectionHuggingfaceWeb],
     ),
   ],
   usage: ModelUsage(

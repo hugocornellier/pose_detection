@@ -17,6 +17,7 @@
 // sha256Hex is the package's own SHA-256, not part of its public API.
 // ignore_for_file: implementation_imports
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -27,10 +28,10 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pose_detection/pose_detection.dart';
 
-/// The person detector every detection loads. GitHub only.
+/// The person detector every detection loads.
 const String testFile = 'yolox_tiny_person_512_float32.tflite';
 
-/// The landmark model the standard detection loads, also on Hugging Face.
+/// The landmark model the standard detection loads.
 const String otherFile = 'pose_landmark_lite.tflite';
 
 /// A file the standard detection does not load.
@@ -54,6 +55,13 @@ final String huggingFaceHost = PoseModels.defaultHosts.firstWhere(
   (host) => host.contains('huggingface.co'),
 );
 
+/// The default hosts with Hugging Face first. The others are asked when it
+/// does not answer.
+final List<String> huggingFaceFirst = {
+  huggingFaceHost,
+  ...PoseModels.defaultHosts,
+}.toList();
+
 const String _extraHost = String.fromEnvironment('POSE_MODELS_TEST_HOST');
 
 /// The hosts of the download tests: the defaults, after [_extraHost] when
@@ -64,6 +72,14 @@ final List<String>? _downloadHosts = _extraHost.isEmpty
 
 const String _sampleImage = 'assets/samples/pose1.jpg';
 const Duration _noHang = Duration(minutes: 3);
+
+/// For the tests that download: the default of 30 seconds is too short when a
+/// host is slow or has to be asked again.
+const Timeout _networkTimeout = Timeout(Duration(minutes: 5));
+
+/// Tries per host when the real hosts serve the files, with a minute of waits
+/// in all: they can fail for longer than the default 3 tries last.
+const int _attempts = 7;
 
 /// Runs the standard detection (YOLOX-tiny, then the [landmarkModel]
 /// landmarks, on `pose1.jpg`, on the CPU) with [models] (null: the default,
@@ -224,6 +240,7 @@ void main() {
     test('download with progress, cache, remove and clearCache', () async {
       final fetcher = _CountingFetcher();
       final models = PoseModels.download(
+        attemptsPerHost: _attempts,
         hosts: _downloadHosts,
         fetcher: fetcher,
       );
@@ -242,13 +259,11 @@ void main() {
         expect(partial.length, greaterThan(1), reason: '$name progress');
       }
       expect(events.last.bytes, events.last.totalBytes);
-      for (var i = 1; i < events.length; i++) {
-        expect(
-          events[i].fraction,
-          greaterThanOrEqualTo(events[i - 1].fraction),
-          reason: 'progress never goes back',
-        );
-      }
+      expect(
+        _timesBack(events),
+        lessThanOrEqualTo(fetcher.requests - names.length),
+        reason: 'progress goes back only for a retry',
+      );
       expect(events.map((e) => e.file).toSet(), names.toSet());
       expect(await models.missing(names), isEmpty);
       final folder = (await models.debugCacheDirectory(testFile))!;
@@ -259,8 +274,8 @@ void main() {
           reason: '$name stored in the default folder',
         );
       }
+      expect(fetcher.downloads, unorderedEquals(names));
       final requests = fetcher.requests;
-      expect(requests, 2);
 
       // Served from the cache: a fetcher that throws is never used.
       final offline = PoseModels.download(fetcher: _ThrowingFetcher());
@@ -292,7 +307,7 @@ void main() {
       expect(part.existsSync(), isFalse, reason: 'partial download removed');
       expect(foreign.readAsStringSync(), 'kept', reason: 'other file kept');
       foreign.deleteSync();
-    });
+    }, timeout: _networkTimeout);
 
     test('clearCache keeps the app files of a cacheDirectory folder', () async {
       // An app folder passed as is, with the app's own files in it.
@@ -308,6 +323,7 @@ void main() {
 
       final fetcher = _CountingFetcher();
       final models = PoseModels.download(
+        attemptsPerHost: _attempts,
         hosts: _downloadHosts,
         cacheDirectory: appFolder.path,
         fetcher: fetcher,
@@ -329,12 +345,13 @@ void main() {
       );
       // Downloads work again after clearCache.
       expectVerified(testFile, await models.load(testFile).timeout(_noHang));
-      expect(fetcher.requests, 2);
-    });
+      expect(fetcher.downloads, [testFile, testFile]);
+    }, timeout: _networkTimeout);
 
     test('concurrent loads of one file share one download', () async {
       final fetcher = _CountingFetcher();
       final models = PoseModels.download(
+        attemptsPerHost: _attempts,
         hosts: _downloadHosts,
         fetcher: fetcher,
       );
@@ -343,18 +360,18 @@ void main() {
         models.load(testFile),
         models.load(testFile),
       ]).timeout(_noHang);
-      expect(fetcher.requests, 1);
+      expect(fetcher.downloads, [testFile]);
       for (final bytes in results) {
         expectVerified(testFile, bytes);
       }
-    });
+    }, timeout: _networkTimeout);
 
     test('detection works with downloads into a fresh cache', () async {
       final result = await runDetection(
-        PoseModels.download(hosts: _downloadHosts),
+        PoseModels.download(attemptsPerHost: _attempts, hosts: _downloadHosts),
       ).timeout(_noHang);
       expectEquivalent(result, bundledResult, 'C');
-    });
+    }, timeout: _networkTimeout);
   });
 
   group('D: bundled, downloaded and excluded together', () {
@@ -364,6 +381,7 @@ void main() {
     test('one bundled, one downloaded, one excluded (notAllowed)', () async {
       final fetcher = _CountingFetcher();
       final models = PoseModels.bundledThenDownload(
+        attemptsPerHost: _attempts,
         bundle: _SubsetBundle({testFile}),
         hosts: _downloadHosts,
         allowedModels: {otherFile},
@@ -374,13 +392,14 @@ void main() {
       expect(fetcher.requests, 0, reason: 'bundled: no download');
 
       expectVerified(otherFile, await models.load(otherFile).timeout(_noHang));
-      expect(fetcher.requests, 1, reason: 'downloaded');
+      expect(fetcher.downloads, [otherFile], reason: 'downloaded');
+      final requests = fetcher.requests;
 
       final error = await _failure(models.load(unusedFile));
       expect(error.reason, ModelErrorReason.notAllowed);
       expect(error.file, unusedFile);
       expect(error.message, contains('excluded'));
-      expect(fetcher.requests, 1, reason: 'excluded: no network');
+      expect(fetcher.requests, requests, reason: 'excluded: no network');
 
       // The full landmark model is excluded, so a detector that needs it
       // fails the same way.
@@ -388,8 +407,8 @@ void main() {
         runDetection(models, landmarkModel: PoseLandmarkModel.full),
       );
       expect(detection.reason, ModelErrorReason.notAllowed);
-      expect(fetcher.requests, 1, reason: 'excluded: still no network');
-    });
+      expect(fetcher.requests, requests, reason: 'excluded: still no network');
+    }, timeout: _networkTimeout);
   });
 
   group('custom loader', () {
@@ -496,35 +515,139 @@ void main() {
     test('an unreachable first host falls back to Hugging Face', () async {
       final fetcher = _CountingFetcher();
       final models = PoseModels.download(
-        hosts: [unreachableHost, huggingFaceHost],
-        attemptsPerHost: 1,
+        hosts: [unreachableHost, ...huggingFaceFirst],
         fetcher: fetcher,
       );
       expectVerified(otherFile, await models.load(otherFile).timeout(_noHang));
-      expect(fetcher.urls, hasLength(2));
-      expect(fetcher.urls.first.host, '127.0.0.1');
-      expect(fetcher.urls.last.host, 'huggingface.co');
-    });
+      expect(fetcher.hosts.take(2), ['127.0.0.1', 'huggingface.co']);
+      expect(fetcher.downloads, [otherFile]);
+      expect(fetcher.notFound, isEmpty);
+    }, timeout: _networkTimeout);
 
     test('a 404 on the first host falls back to Hugging Face', () async {
       final fetcher = _CountingFetcher();
       final models = PoseModels.download(
-        hosts: [missingFolderHost, huggingFaceHost],
+        hosts: [missingFolderHost, ...huggingFaceFirst],
         fetcher: fetcher,
       );
       expectVerified(otherFile, await models.load(otherFile).timeout(_noHang));
-      // A 404 is not retried: one request per host.
-      expect(fetcher.urls, hasLength(2));
-      expect(fetcher.urls.first.host, 'raw.githubusercontent.com');
-      expect(fetcher.urls.last.host, 'huggingface.co');
-    });
+      expect(fetcher.hosts.take(2), [
+        'raw.githubusercontent.com',
+        'huggingface.co',
+      ]);
+      expect(fetcher.downloads, [otherFile]);
+      // The first host's only 404, unless it failed in another way.
+      expect(
+        fetcher.notFound.map((u) => u.host),
+        anyOf(isEmpty, ['raw.githubusercontent.com']),
+      );
+    }, timeout: _networkTimeout);
 
     test('a file no configured host carries fails with notFound', () async {
-      // The YOLOX-tiny file is on GitHub only.
-      final models = PoseModels.download(hosts: [huggingFaceHost]);
+      final models = PoseModels.download(
+        attemptsPerHost: _attempts,
+        hosts: ['$huggingFaceHost/no-such-folder'],
+      );
       final error = await _failure(models.load(testFile));
       expect(error.reason, ModelErrorReason.notFound);
       expect(error.file, testFile);
+    }, timeout: _networkTimeout);
+  });
+
+  // The real hosts do this now and then. Fake hosts do it in every run, so
+  // the checks of the download tests above are known to hold when it happens.
+  group('hosts that fail for a moment', () {
+    const hosts = ['https://first.example.com', 'https://second.example.com'];
+    final retryDelay = ModelProvider.debugRetryDelay;
+    late Map<String, Uint8List> files;
+
+    setUp(() async {
+      ModelProvider.debugRetryDelay = const Duration(milliseconds: 1);
+      files = {otherFile: await PoseModels.bundled().load(otherFile)};
+      await clearDownloads();
+    });
+    tearDown(() async {
+      ModelProvider.debugRetryDelay = retryDelay;
+      await clearDownloads();
+    });
+
+    for (final fault in _Fault.values) {
+      for (final recovers in [true, false]) {
+        final what = recovers ? 'once' : 'until the next host serves the file';
+
+        test('${fault.name} $what: still one download', () async {
+          _CountingFetcher newFetcher() => _CountingFetcher(
+            _FakeHosts(
+              files,
+              fault: fault,
+              fails: (uri, attempt) =>
+                  uri.host == 'first.example.com' &&
+                  (attempt == 1 || !recovers),
+            ),
+          );
+          // A second try at the first host, or three there and one at the
+          // second host.
+          final requests = recovers ? 2 : 4;
+
+          var fetcher = newFetcher();
+          var models = PoseModels.download(hosts: hosts, fetcher: fetcher);
+          final events = <ModelDownloadProgress>[];
+          await models
+              .download([otherFile], onProgress: events.add)
+              .timeout(_noHang);
+          expect(events.last.fraction, 1.0);
+          expect(_timesBack(events), lessThan(requests));
+          expect(fetcher.downloads, [otherFile]);
+          expect(fetcher.requests, requests);
+
+          await clearDownloads();
+          fetcher = newFetcher();
+          models = PoseModels.download(hosts: hosts, fetcher: fetcher);
+          final results = await Future.wait([
+            models.load(otherFile),
+            models.load(otherFile),
+          ]).timeout(_noHang);
+          expect(fetcher.downloads, [otherFile]);
+          expect(fetcher.requests, requests);
+          for (final bytes in results) {
+            expectVerified(otherFile, bytes);
+          }
+        }, timeout: _networkTimeout);
+      }
+
+      test('${fault.name} once for a file the host does not have', () async {
+        final models = PoseModels.download(
+          hosts: [hosts.first],
+          fetcher: _FakeHosts(
+            {},
+            fault: fault,
+            fails: (uri, attempt) => attempt == 1,
+          ),
+        );
+        final error = await _failure(models.load(otherFile));
+        expect(error.file, otherFile);
+        expect(error.attempts, hasLength(2));
+        expect(error.attempts.last.reason, ModelErrorReason.notFound);
+      });
+    }
+
+    test('a file no host has fails with notFound', () async {
+      final fetcher = _CountingFetcher(_FakeHosts({}));
+      final models = PoseModels.download(hosts: hosts, fetcher: fetcher);
+      final error = await _failure(models.load(otherFile));
+      expect(error.reason, ModelErrorReason.notFound);
+      expect(error.file, otherFile);
+      expect(fetcher.requests, 2, reason: 'a 404 is not retried');
+    });
+
+    test('a 404 on the first host: the second is asked at once', () async {
+      final fetcher = _CountingFetcher(
+        _FakeHosts(files, emptyHost: 'first.example.com'),
+      );
+      final models = PoseModels.download(hosts: hosts, fetcher: fetcher);
+      expectVerified(otherFile, await models.load(otherFile).timeout(_noHang));
+      expect(fetcher.hosts, ['first.example.com', 'second.example.com']);
+      expect(fetcher.requests, 2, reason: 'a 404 is not retried');
     });
   });
 }
@@ -562,17 +685,125 @@ class _SubsetBundle extends CachingAssetBundle {
   }
 }
 
-/// The built-in fetcher, recording the URLs it requests.
+/// The built-in fetcher (or another one), recording what the loader asks for
+/// and what arrives.
+///
+/// The real hosts fail for a moment now and then. The loader then asks again,
+/// or asks the next host, so one download can take several requests. The tests
+/// therefore count [downloads], and use [requests] to show that nothing more
+/// was asked for.
 class _CountingFetcher extends ModelFetcher {
-  final ModelFetcher _inner = ModelFetcher.platform();
+  _CountingFetcher([ModelFetcher? inner])
+    : _inner = inner ?? ModelFetcher.platform();
+
+  final ModelFetcher _inner;
+
+  /// Every request, in order.
   final List<Uri> urls = [];
+
+  /// The name of each file that arrived whole, once per download.
+  final List<String> downloads = [];
+
+  /// The requests answered with a 404.
+  final List<Uri> notFound = [];
 
   int get requests => urls.length;
 
+  /// The hosts, in the order they were first asked.
+  List<String> get hosts => {for (final uri in urls) uri.host}.toList();
+
   @override
-  Future<ModelFetchResponse> get(Uri uri) {
+  Future<ModelFetchResponse> get(Uri uri) async {
     urls.add(uri);
-    return _inner.get(uri);
+    final response = await _inner.get(uri);
+    if (response.statusCode == 404) notFound.add(uri);
+    if (response.statusCode != 200) return response;
+    final name = uri.pathSegments.last;
+    final size = PoseModels.files.firstWhere((f) => f.name == name).sizeBytes;
+    var received = 0;
+    return ModelFetchResponse(
+      statusCode: response.statusCode,
+      contentLength: response.contentLength,
+      body: response.body.map((chunk) {
+        final before = received;
+        received += chunk.length;
+        if (before < size && received >= size) downloads.add(name);
+        return chunk;
+      }),
+    );
+  }
+}
+
+/// How often the progress in [events] goes back: only a retry may do that, as
+/// it starts the file again.
+int _timesBack(List<ModelDownloadProgress> events) {
+  var times = 0;
+  for (var i = 1; i < events.length; i++) {
+    if (events[i].fraction < events[i - 1].fraction) times++;
+  }
+  return times;
+}
+
+/// What can go wrong at a host for a moment.
+enum _Fault { http429, http500, http503, droppedConnection, cutBody, timeout }
+
+/// Fake hosts that serve [files] and answer 404 for any other file, except
+/// that each request [fails] picks ends in [fault].
+class _FakeHosts extends ModelFetcher {
+  _FakeHosts(
+    this.files, {
+    this.fault = _Fault.http500,
+    this.fails = _neverFails,
+    this.emptyHost,
+  });
+
+  final Map<String, Uint8List> files;
+  final _Fault fault;
+  final bool Function(Uri uri, int attempt) fails;
+
+  /// A host that has none of the files.
+  final String? emptyHost;
+
+  final Map<Uri, int> _requests = {};
+
+  static bool _neverFails(Uri uri, int attempt) => false;
+
+  @override
+  Future<ModelFetchResponse> get(Uri uri) async {
+    final attempt = _requests[uri] = (_requests[uri] ?? 0) + 1;
+    final bytes = uri.host == emptyHost ? null : files[uri.pathSegments.last];
+    if (!fails(uri, attempt)) {
+      return bytes == null ? _status(404) : _file(bytes);
+    }
+    return switch (fault) {
+      _Fault.http429 => _status(429),
+      _Fault.http500 => _status(500),
+      _Fault.http503 => _status(503),
+      _Fault.droppedConnection => throw Exception('connection dropped'),
+      _Fault.cutBody => _file(bytes ?? Uint8List(1000), cut: true),
+      _Fault.timeout => throw TimeoutException('no answer'),
+    };
+  }
+
+  static ModelFetchResponse _status(int code) =>
+      ModelFetchResponse(statusCode: code, body: const Stream.empty());
+
+  static ModelFetchResponse _file(Uint8List bytes, {bool cut = false}) =>
+      ModelFetchResponse(
+        statusCode: 200,
+        contentLength: bytes.length,
+        body: _chunks(bytes, cut: cut),
+      );
+
+  static Stream<List<int>> _chunks(
+    Uint8List bytes, {
+    required bool cut,
+  }) async* {
+    final quarter = bytes.length ~/ 4;
+    yield Uint8List.sublistView(bytes, 0, quarter);
+    yield Uint8List.sublistView(bytes, quarter, 2 * quarter);
+    if (cut) throw Exception('connection dropped');
+    yield Uint8List.sublistView(bytes, 2 * quarter);
   }
 }
 

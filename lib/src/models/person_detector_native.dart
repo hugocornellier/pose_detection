@@ -167,11 +167,13 @@ class YoloxPersonDetector extends PersonDetectorBase {
   Future<void> dispose() async {
     _iso?.close();
     _iso = null;
-    _delegate?.delete();
-    _delegate = null;
     _compiled?.close();
     _compiled = null;
     disposeBase();
+    // The delegate must outlive the interpreter: closing the interpreter still
+    // calls into it.
+    _delegate?.delete();
+    _delegate = null;
   }
 
   /// Detects persons in a cv.Mat using native OpenCV preprocessing.

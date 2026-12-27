@@ -58,10 +58,10 @@ Version 2.0. See LICENSE.
 
 The model files this package uses are not part of the pub.dev package. They are
 published as assets of the models-v3 release
-(https://github.com/hugocornellier/pose_detection/releases/tag/models-v3).
-The BlazePose files are also mirrored at
+(https://github.com/hugocornellier/pose_detection/releases/tag/models-v3)
+and mirrored at
 https://huggingface.co/hugocornellier/pose_detection-models
-(commit 00cc56371e88343aba445645ceab50577fd54d0b). Every model file is
+(commit f04057b6ebeaaeda20f7f29a459bbabe9b98ba40). Every model file is
 licensed under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt,
 https://www.apache.org/licenses/LICENSE-2.0). Apps that bundle or download
 them must keep the notices below.

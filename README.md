@@ -100,7 +100,7 @@ SHA-256 sums.
 
 The files come from the
 [`models-v3` release](https://github.com/hugocornellier/pose_detection/releases/tag/models-v3),
-with the BlazePose files also on
+with the same files on
 [Hugging Face](https://huggingface.co/hugocornellier/pose_detection-models)
 as a backup host. Every file is checked against its SHA-256, whichever host
 served it.
@@ -325,10 +325,10 @@ the same files on `raw.githubusercontent.com` at the release tag:
 
 | Platform | `defaultHosts`, in order |
 |---|---|
-| Android, iOS, macOS, Windows, Linux | `https://github.com/hugocornellier/pose_detection/releases/download/models-v3`<br>`https://huggingface.co/hugocornellier/pose_detection-models/resolve/00cc56371e88343aba445645ceab50577fd54d0b` |
-| Web | `https://raw.githubusercontent.com/hugocornellier/pose_detection/models-v3/assets/models`<br>`https://huggingface.co/hugocornellier/pose_detection-models/resolve/00cc56371e88343aba445645ceab50577fd54d0b` |
+| Android, iOS, macOS, Windows, Linux | `https://github.com/hugocornellier/pose_detection/releases/download/models-v3`<br>`https://huggingface.co/hugocornellier/pose_detection-models/resolve/f04057b6ebeaaeda20f7f29a459bbabe9b98ba40` |
+| Web | `https://raw.githubusercontent.com/hugocornellier/pose_detection/models-v3/assets/models`<br>`https://huggingface.co/hugocornellier/pose_detection-models/resolve/f04057b6ebeaaeda20f7f29a459bbabe9b98ba40` |
 
-Not every file is on Hugging Face: `yolox_tiny_person_512_float32.tflite` is on GitHub only, and Hugging Face is skipped for it.
+Every file is on both hosts.
 
 A default host's URL in `hosts` stands for its kind (GitHub or Hugging Face),
 not for that exact URL: for each file it means that file's own host of that
@@ -1299,7 +1299,7 @@ The Dart code in this package is Apache 2.0 (see [`LICENSE`](LICENSE)). The mode
 
 ### Where the files are hosted
 
-This package ships no model files on pub.dev. Each file is published unchanged as an asset of the [`models-v3` GitHub release](https://github.com/hugocornellier/pose_detection/releases/tag/models-v3), together with `LICENSE` and `NOTICE`. The three BlazePose files are also mirrored on Hugging Face at [hugocornellier/pose_detection-models](https://huggingface.co/hugocornellier/pose_detection-models), pinned to commit `00cc56371e88343aba445645ceab50577fd54d0b`. On the web, where GitHub release downloads send no CORS headers, the files come from `raw.githubusercontent.com` at the `models-v3` tag, then Hugging Face. Whichever host a file comes from, the downloader and `dart run pose_detection:download_models` check it against the SHA-256 in this package's built-in table.
+This package ships no model files on pub.dev. Each file is published unchanged as an asset of the [`models-v3` GitHub release](https://github.com/hugocornellier/pose_detection/releases/tag/models-v3), together with `LICENSE` and `NOTICE`. All four files are also mirrored on Hugging Face at [hugocornellier/pose_detection-models](https://huggingface.co/hugocornellier/pose_detection-models), pinned to commit `f04057b6ebeaaeda20f7f29a459bbabe9b98ba40`. On the web, where GitHub release downloads send no CORS headers, the files come from `raw.githubusercontent.com` at the `models-v3` tag, then Hugging Face. Whichever host a file comes from, the downloader and `dart run pose_detection:download_models` check it against the SHA-256 in this package's built-in table.
 
 ### Only the models you use
 
